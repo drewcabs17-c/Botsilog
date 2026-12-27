@@ -488,13 +488,24 @@
     knownOrderIds = {};
     (orders || []).forEach(function (o) { knownOrderIds[o.id] = true; });
   }
+  function isEditingAdmin() {
+    var ae = document.activeElement;
+    if (!ae || !/INPUT|SELECT|TEXTAREA/.test(ae.tagName || '')) return false;
+    if (/Search$/.test(ae.id || '')) return false; // search boxes keep their value on re-render
+    var admin = $('staffAdmin');
+    return !!(admin && admin.contains && admin.contains(ae));
+  }
   function pollOrders() {
     if (!state.session || !state.session.access_token) return;
     sbFetch('/rest/v1/botsilog_orders?select=id,order_number,customer_name,total_cents&order=created_at.desc&limit=50')
       .then(function (rows) {
-        if (knownOrderIds === null) { rememberOrders(rows); return; }
-        var fresh = findNewOrders(knownOrderIds, rows);
-        if (fresh.length) { notifyNewOrders(fresh); loadAdmin(); }
+        if (knownOrderIds === null) { rememberOrders(rows); }
+        else {
+          var fresh = findNewOrders(knownOrderIds, rows);
+          if (fresh.length) { notifyNewOrders(fresh); rememberOrders(rows); }
+        }
+        // Auto-refresh all admin data, unless staff is mid-edit/typing.
+        if (!isEditingAdmin()) loadAdmin();
       })
       .catch(function () { /* keep polling quietly */ })
       .finally(function () { scheduleOrderPoll(); });
@@ -560,6 +571,9 @@
       state.products = state.admin.products.filter(function (p) { return p.active && p.category !== 'More'; });
       state.live = true; $('previewNotice').hidden = true;
       renderMenu(); renderStats(); renderOrders(); renderAdminProducts(); renderCustomers(); renderPayments();
+      var info = $('autoRefreshInfo');
+      if (info) info.textContent = 'Auto-refresh on · updated ' +
+        new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour12: false });
     }).catch(function (e) {
       toast('Could not load admin data: ' + e.message);
       if (/jwt|token|401/i.test(e.message)) { stopOrderPolling(); saveSession(null); $('staffAdmin').hidden = true; $('staffLogin').hidden = false; }
