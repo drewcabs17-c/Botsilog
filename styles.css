@@ -394,3 +394,97 @@ body::before{
 @media (prefers-reduced-motion: reduce){
   .cat-modal,#catOverlay,.cat-ribbon-btn{animation:none!important;transition:none!important}
 }
+
+/* ---- Round 4: desktop-mode text fix, leader alignment, auto-fit boxes, compact hero ---- */
+/* Wider page on real desktop so poster boxes breathe */
+main{max-width:1160px}
+/* 2) Dotted leader ALWAYS on the price line: name takes only the width it
+   needs (wrapping at word boundaries), leader fills the rest, price/+ fixed.
+   Previously name and leader were both 1fr, splitting space 50/50 and
+   crushing names into letter-by-letter breaks in desktop-site mode. */
+.menu-row{grid-template-columns:minmax(0,auto) minmax(18px,1fr) 5.6em 27px;
+  column-gap:7px;align-items:end}
+.menu-main{min-width:0}
+.menu-name{overflow-wrap:normal;word-break:normal;hyphens:none}
+.menu-dots{align-self:end;margin-bottom:5px;min-width:18px}
+.menu-price{align-self:end;line-height:1.25}
+.menu-add{align-self:end;margin-bottom:1px}
+/* 3) Boxes auto-fit their text: never stretch to row height */
+.menu-board{align-items:start;grid-auto-flow:dense}
+.cat-box{align-self:start;height:auto}
+/* 1+3) Board breakpoints: boxes always wide enough for whole words.
+   >=1200 poster layout; 900-1199 (incl. phone desktop-site ~980px)
+   Silog full-width, Solo/Sides halves, bottom three across;
+   761-899 halves with desserts full; <=760 single column. */
+@media (min-width:1200px){
+  .menu-board{grid-template-columns:repeat(6,1fr);gap:34px 18px}
+  .cat-silog-meals{grid-column:span 4;grid-row:span 2}
+  .cat-solo-meals,.cat-sides{grid-column:span 2}
+  .cat-add-ons,.cat-drinks,.cat-cold-desserts{grid-column:span 2}
+  .cat-box.cat-solo{grid-column:1/-1;grid-row:auto}
+}
+@media (min-width:900px) and (max-width:1199px){
+  .menu-board{grid-template-columns:repeat(6,1fr);gap:32px 16px}
+  .cat-silog-meals{grid-column:1/-1;grid-row:auto}
+  .cat-solo-meals,.cat-sides{grid-column:span 3}
+  .cat-add-ons,.cat-drinks,.cat-cold-desserts{grid-column:span 2}
+  .cat-box.cat-solo{grid-column:1/-1}
+  .cat-silog-meals .cat-rows{grid-template-columns:1fr 1fr;column-gap:30px}
+}
+@media (min-width:761px) and (max-width:899px){
+  .menu-board{grid-template-columns:1fr 1fr;gap:32px 16px}
+  .cat-box{grid-column:span 1}
+  .cat-silog-meals{grid-column:1/-1;grid-row:auto}
+  .cat-cold-desserts{grid-column:1/-1}
+  .cat-cold-desserts .cat-rows{display:grid;grid-template-columns:1fr 1fr;column-gap:30px}
+  .cat-box.cat-solo{grid-column:1/-1}
+  .cat-silog-meals .cat-rows{grid-template-columns:1fr 1fr;column-gap:26px}
+}
+@media (max-width:760px){
+  .menu-board{grid-template-columns:1fr;gap:30px}
+  .cat-box,.cat-silog-meals,.cat-solo-meals,.cat-sides,
+  .cat-add-ons,.cat-drinks,.cat-cold-desserts{grid-column:1/-1;grid-row:auto}
+  .cat-silog-meals .cat-rows{grid-template-columns:1fr}
+}
+/* Single filtered category: use the width, two item columns when roomy */
+@media (min-width:761px){
+  .cat-box.cat-solo .cat-rows{display:grid;grid-template-columns:1fr 1fr;column-gap:34px}
+}
+/* Solo Meals: slightly smaller fluid text so long names fit their box */
+.cat-solo-meals .menu-name{font-size:clamp(.82rem,1.6vw,.94rem)}
+/* 4) Compact header/hero height, mobile + desktop */
+.hero{padding:16px 18px 18px;gap:8px}
+.hero-logo{width:clamp(104px,16vw,142px);height:clamp(104px,16vw,142px)}
+.hero h1{font-size:clamp(1.95rem,5vw,2.55rem);line-height:1.08}
+.tagline{font-size:clamp(1.02rem,2.8vw,1.22rem);margin:1px 0 5px}
+.hero-info{font-size:clamp(.9rem,2.3vw,1rem);line-height:1.45;margin:0 0 10px}
+.hero>div{padding:8px 18px 12px}
+.hero .btn{padding:9px 18px}
+/* 5) Header background images FIT the box (cover, full-bleed, edgeless fade)
+   on desktop and mobile — no inset rectangle or cream bands. */
+.hero::before{
+  background-size:cover,cover;
+  background-position:center 32%,center 32%;
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,transparent 44%,transparent 56%,#000 100%),
+    linear-gradient(180deg,transparent 0%,#000 9%,#000 91%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(90deg,#000 0%,transparent 44%,transparent 56%,#000 100%),
+    linear-gradient(180deg,transparent 0%,#000 9%,#000 91%,transparent 100%);
+  mask-composite:intersect}
+@media (max-width:640px){
+  .hero{padding:14px 12px 16px;gap:6px}
+  .hero-logo{width:102px;height:102px}
+  .hero>div{padding:7px 14px 11px}
+  .hero::before{background-size:cover,cover;background-position:center 28%,center 28%;
+    -webkit-mask-image:linear-gradient(90deg,#000 0%,transparent 46%,transparent 54%,#000 100%),
+      linear-gradient(180deg,transparent 0%,#000 8%,#000 92%,transparent 100%);
+    -webkit-mask-composite:source-in;
+    mask-image:linear-gradient(90deg,#000 0%,transparent 46%,transparent 54%,#000 100%),
+      linear-gradient(180deg,transparent 0%,#000 8%,#000 92%,transparent 100%);
+    mask-composite:intersect}
+  .menu-row{grid-template-columns:minmax(0,auto) minmax(14px,1fr) 5.2em 27px}
+}
+@media (min-width:641px) and (max-width:760px){
+  .cat-silog-meals .cat-rows{grid-template-columns:1fr 1fr;column-gap:26px}
+  .cat-box.cat-solo .cat-rows{display:grid;grid-template-columns:1fr 1fr;column-gap:30px}
+}
