@@ -18,7 +18,7 @@
     <span><strong>Botsilog</strong><small>silog silog mo diha!</small></span>
   </a>
   <nav>
-    <button class="navbtn" data-nav="track">Track order</button>
+    <button class="navbtn" data-nav="track"><span class="nav-full">Track order</span><span class="nav-short">Track</span></button>
     <button class="navbtn" data-nav="staff">Staff</button>
     <button id="cartBtn" class="cartbtn" aria-label="Open cart">🛒 <span id="cartCount">0</span></button>
   </nav>
@@ -222,6 +222,17 @@
         <b id="detailQty">1</b><button id="detailInc" aria-label="Increase quantity">+</button></span>
       <button id="detailAdd" class="btn primary">Add to order · <span id="detailTotal"></span></button>
     </div>
+  </div>
+</div>
+
+<div id="catOverlay" class="overlay center" hidden>
+  <div class="modal cat-modal" role="dialog" aria-label="Category menu">
+    <div class="cat-modal-head">
+      <h2 class="cat-ribbon cat-ribbon-static"><span id="catPopupTitle"></span></h2>
+      <button id="catClose" class="iconbtn cat-close" aria-label="Close category">✕</button>
+    </div>
+    <p class="cat-note" id="catPopupNote" hidden>(Served with Garlic Rice and Fried Egg)</p>
+    <div class="cat-rows cat-popup-rows" id="catPopupRows"></div>
   </div>
 </div>
 

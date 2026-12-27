@@ -134,15 +134,13 @@
     });
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
-  function menuRow(p, idx) {
+  function menuRow(p, idx, inPopup) {
     var out = p.stock <= 0;
-    var desc = (p.description || '').replace(/\s*•\s*NEW\b/g, '').replace(/^NEW\b\s*•?\s*/g, '');
-    if (p.category === 'Silog Meals') desc = desc.replace(/^Served with garlic rice and fried egg\s*•?\s*/i, '');
-    return '<article class="menu-row reveal' + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
-      '" role="button" tabindex="0" aria-label="' + esc(p.name) + '" style="transition-delay:' + ((idx % 8) * 45) + 'ms">' +
+    return '<article class="menu-row' + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
+      '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
+      (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
       '<span class="menu-main"><span class="menu-name">' + esc(p.name) +
-      (isNewItem(p) ? ' <span class="new-badge">NEW</span>' : '') + '</span>' +
-      (desc ? '<span class="menu-desc">' + esc(desc) + '</span>' : '') +
+      (isNewItem(p) ? '<span class="new-badge">NEW</span>' : '') + '</span>' +
       (out ? '<span class="menu-desc sold">Sold out</span>' :
         (p.stock <= 5 ? '<span class="menu-desc low">Only ' + p.stock + ' left</span>' : '')) +
       '</span>' +
@@ -151,33 +149,11 @@
       '<button class="menu-add" data-add="' + esc(p.id) + '" aria-label="Quick add ' + esc(p.name) + '"' +
       (out ? ' disabled' : '') + '>+</button></article>';
   }
-  function renderMenu() {
-    var q = state.search.trim().toLowerCase();
-    var list = state.products.filter(function (p) {
-      if (p.category === 'More') return false;
-      if (state.category !== 'All' && p.category !== state.category) return false;
-      if (q && (p.name + ' ' + p.description + ' ' + p.category).toLowerCase().indexOf(q) < 0) return false;
-      return true;
-    });
-    $('menuEmpty').hidden = list.length > 0;
-    var cats = CATEGORIES.slice(1).filter(function (c) {
-      return list.some(function (p) { return p.category === c; });
-    });
-    list.forEach(function (p) { if (cats.indexOf(p.category) < 0) cats.push(p.category); });
-    var idx = 0;
-    $('menuGrid').innerHTML = cats.map(function (c) {
-      var items = list.filter(function (p) { return p.category === c; });
-      var slug = c.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      return '<section class="cat-box cat-' + slug + (cats.length === 1 ? ' cat-solo' : '') +
-        '" aria-label="' + esc(c) + '">' +
-        '<h2 class="cat-ribbon"><span>' + esc(c) + '</span></h2>' +
-        (c === 'Silog Meals' ? '<p class="cat-note">(Served with Garlic Rice and Fried Egg)</p>' : '') +
-        '<div class="cat-rows">' + items.map(function (p) { return menuRow(p, idx++); }).join('') + '</div></section>';
-    }).join('');
-    Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-add]'), function (b) {
+  function bindMenuRows(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-add]'), function (b) {
       b.addEventListener('click', function (ev) { ev.stopPropagation(); addToCart(b.getAttribute('data-add')); });
     });
-    Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-card]'), function (card) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-card]'), function (card) {
       var id = card.getAttribute('data-card');
       var timer = null, longPressed = false;
       card.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
@@ -203,6 +179,52 @@
       card.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetail(id); }
       });
+    });
+  }
+  function openCategory(cat) {
+    var items = state.products.filter(function (p) { return p.category === cat; });
+    if (!items.length) return;
+    $('catPopupTitle').textContent = cat;
+    $('catPopupNote').hidden = cat !== 'Silog Meals';
+    $('catPopupRows').innerHTML = items.map(function (p, i) { return menuRow(p, i, true); }).join('');
+    bindMenuRows($('catPopupRows'));
+    $('catOverlay').hidden = false;
+    document.body.style.overflow = 'hidden';
+    var box = $('catOverlay').querySelector('.cat-modal');
+    if (box) box.scrollTop = 0;
+  }
+  function closeCategory() {
+    $('catOverlay').hidden = true;
+    if ($('detailOverlay').hidden) document.body.style.overflow = '';
+  }
+  function renderMenu() {
+    var q = state.search.trim().toLowerCase();
+    var list = state.products.filter(function (p) {
+      if (p.category === 'More') return false;
+      if (state.category !== 'All' && p.category !== state.category) return false;
+      if (q && (p.name + ' ' + p.description + ' ' + p.category).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    $('menuEmpty').hidden = list.length > 0;
+    var cats = CATEGORIES.slice(1).filter(function (c) {
+      return list.some(function (p) { return p.category === c; });
+    });
+    list.forEach(function (p) { if (cats.indexOf(p.category) < 0) cats.push(p.category); });
+    var idx = 0;
+    $('menuGrid').innerHTML = cats.map(function (c) {
+      var items = list.filter(function (p) { return p.category === c; });
+      var slug = c.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      return '<section class="cat-box cat-' + slug + (cats.length === 1 ? ' cat-solo' : '') +
+        '" aria-label="' + esc(c) + '">' +
+        '<h2 class="cat-ribbon"><button type="button" class="cat-ribbon-btn" data-cat-open="' + esc(c) +
+        '" aria-label="Open ' + esc(c) + ' full screen"><span>' + esc(c) +
+        '<i class="cat-expand" aria-hidden="true">⤢</i></span></button></h2>' +
+        (c === 'Silog Meals' ? '<p class="cat-note">(Served with Garlic Rice and Fried Egg)</p>' : '') +
+        '<div class="cat-rows">' + items.map(function (p) { return menuRow(p, idx++); }).join('') + '</div></section>';
+    }).join('');
+    bindMenuRows($('menuGrid'));
+    Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-cat-open]'), function (b) {
+      b.addEventListener('click', function () { openCategory(b.getAttribute('data-cat-open')); });
     });
     observeReveals();
     renderCartBadge();
@@ -361,6 +383,7 @@
     $('detailNote').value = '';
     updateDetail();
     $('detailOverlay').hidden = false;
+    document.body.style.overflow = 'hidden';
   }
   function updateDetail() {
     var p = productsById()[detail.id];
@@ -371,7 +394,7 @@
     $('detailAdd').disabled = p.stock <= 0;
     $('detailAdd').firstChild.textContent = p.stock <= 0 ? 'Sold out · ' : 'Add to order · ';
   }
-  function closeDetail() { $('detailOverlay').hidden = true; }
+  function closeDetail() { $('detailOverlay').hidden = true; if ($('catOverlay').hidden) document.body.style.overflow = ''; }
 
   /* ------------------------------------------------------ scroll animation */
   var revealObserver = null;
@@ -849,6 +872,13 @@
   $('detailAdd').addEventListener('click', function () {
     var variant = $('detailChoiceWrap').hidden ? '' : $('detailChoice').value;
     if (addToCart(detail.id, detail.qty, variant, $('detailNote').value.trim())) closeDetail();
+  });
+  $('catClose').addEventListener('click', closeCategory);
+  $('catOverlay').addEventListener('click', function (ev) { if (ev.target === this) closeCategory(); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    if (!$('detailOverlay').hidden) closeDetail();
+    else if (!$('catOverlay').hidden) closeCategory();
   });
   $('trackForm').addEventListener('submit', trackOrder);
   $('loginForm').addEventListener('submit', login);
