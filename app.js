@@ -1,0 +1,751 @@
+'use strict';
+/* Botsilog shop + staff admin. Talks to Supabase via REST/Auth directly
+   (no SDK dependency). Falls back to the bundled menu before setup. */
+(function () {
+  var CFG = (typeof window !== 'undefined' && window.BOTSILOG_CONFIG) || {};
+  var FALLBACK = (typeof window !== 'undefined' && window.BOTSILOG_FALLBACK_MENU) || [];
+  var CATEGORIES = ['All', 'Silog Meals', 'Solo Meals', 'Sides', 'Add-ons', 'Drinks', 'Cold Desserts', 'More'];
+  var STATUSES = ['Pending', 'Preparing', 'Ready', 'Completed', 'Cancelled'];
+
+  function formatPeso(cents) {
+    return '₱' + (Number(cents || 0) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function cartQty(entry) { return typeof entry === 'number' ? entry : (entry && entry.qty) || 0; }
+  function cartTotalCents(cart, productsById) {
+    var total = 0;
+    Object.keys(cart).forEach(function (key) {
+      var entry = cart[key];
+      var p = productsById[typeof entry === 'number' ? key : entry.productId];
+      if (p) total += p.price_cents * cartQty(entry);
+    });
+    return total;
+  }
+  function cartCount(cart) {
+    return Object.keys(cart).reduce(function (n, key) { return n + cartQty(cart[key]); }, 0);
+  }
+  function choicesFor(product) {
+    var d = (product && product.description) || '';
+    var m = d.match(/Flavors:\s*([^•]+)/);
+    if (m) return m[1].split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (/Mild \/ Spicy/.test(d)) return ['Mild', 'Spicy'];
+    if (/Marinated \/ Breaded/.test(d)) return ['Marinated', 'Breaded'];
+    if (product && product.name === 'Pork Sisig') return ['Regular', 'Spicy (+₱10, confirmed by staff)'];
+    return [];
+  }
+  function validateCheckout(data, cart) {
+    if (!cart || cartCount(cart) < 1) return 'Your cart is empty.';
+    if (!data.name || data.name.trim().length < 1) return 'Please enter your name.';
+    if (String(data.phone || '').replace(/\D/g, '').length < 7) return 'Please enter a valid mobile number.';
+    if (data.fulfillment !== 'pickup' && data.fulfillment !== 'delivery') return 'Choose pickup or delivery.';
+    if (data.fulfillment === 'delivery' && String(data.address || '').trim().length < 5) return 'Please enter your delivery address.';
+    if (['cash', 'gcash', 'bank'].indexOf(data.payment) < 0) return 'Choose a payment method.';
+    return '';
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function csvCell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  // Exported for node-based verification tests.
+  var api = { formatPeso: formatPeso, cartTotalCents: cartTotalCents, cartCount: cartCount,
+              validateCheckout: validateCheckout, choicesFor: choicesFor, CATEGORIES: CATEGORIES, STATUSES: STATUSES };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
+  if (typeof window !== 'undefined') { window.BotsilogTest = api; }
+  if (typeof document === 'undefined') return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = {
+    products: FALLBACK.slice(), live: false, category: 'All', search: '',
+    cart: {}, session: null,
+    admin: { orders: [], items: [], payments: [], products: [], customers: [] }
+  };
+  try { state.session = JSON.parse(sessionStorage.getItem('botsilog_session') || 'null'); } catch (e) { state.session = null; }
+
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    setTimeout(function () { t.hidden = true; }, 3200);
+  }
+  function productsById() {
+    var m = {}; state.products.forEach(function (p) { m[p.id] = p; }); return m;
+  }
+
+  /* ------------------------------------------------------------ Supabase */
+  function sbFetch(path, opts) {
+    opts = opts || {};
+    var headers = {
+      'apikey': CFG.SUPABASE_ANON_KEY || '',
+      'Content-Type': 'application/json'
+    };
+    if (state.session && state.session.access_token) {
+      headers['Authorization'] = 'Bearer ' + state.session.access_token;
+    } else {
+      headers['Authorization'] = 'Bearer ' + (CFG.SUPABASE_ANON_KEY || '');
+    }
+    if (opts.prefer) headers['Prefer'] = opts.prefer;
+    return fetch(CFG.SUPABASE_URL + path, {
+      method: opts.method || 'GET', headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+        if (!res.ok) {
+          var msg = (data && (data.message || data.msg || data.error_description || data.error)) || ('Request failed (' + res.status + ')');
+          throw new Error(msg);
+        }
+        return data;
+      });
+    });
+  }
+  function loadProducts() {
+    if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY) { renderMenu(); return; }
+    sbFetch('/rest/v1/botsilog_products?select=*&active=eq.true&order=sort_order.asc,name.asc')
+      .then(function (rows) {
+        if (rows && rows.length) { state.products = rows; state.live = true; }
+        $('previewNotice').hidden = state.live;
+        renderMenu();
+      })
+      .catch(function () {
+        state.live = false;
+        $('previewNotice').hidden = false;
+        renderMenu();
+      });
+  }
+
+  /* ---------------------------------------------------------------- shop */
+  function renderChips() {
+    $('categoryChips').innerHTML = CATEGORIES.map(function (c) {
+      return '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call($('categoryChips').querySelectorAll('[data-cat]'), function (b) {
+      b.addEventListener('click', function () { state.category = b.getAttribute('data-cat'); renderChips(); renderMenu(); });
+    });
+  }
+  function renderMenu() {
+    var q = state.search.trim().toLowerCase();
+    var list = state.products.filter(function (p) {
+      if (state.category !== 'All' && p.category !== state.category) return false;
+      if (q && (p.name + ' ' + p.description + ' ' + p.category).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    $('menuEmpty').hidden = list.length > 0;
+    $('menuGrid').innerHTML = list.map(function (p) {
+      var out = p.stock <= 0;
+      return '<article class="item reveal" data-card="' + esc(p.id) + '" style="transition-delay:' + ((list.indexOf(p) % 8) * 55) + 'ms">' +
+        '<span class="cat">' + esc(p.category) + '</span>' +
+        '<h3>' + esc(p.name) + '</h3>' +
+        '<p class="desc">' + esc(p.description || '') + '</p>' +
+        '<div class="rowline"><span class="price">' + formatPeso(p.price_cents) + '</span>' +
+        '<span class="stock' + (p.stock <= 5 ? ' low' : '') + '">' + (out ? 'Sold out' : 'Stock ' + p.stock) + '</span></div>' +
+        '<button class="addbtn" data-add="' + esc(p.id) + '"' + (out ? ' disabled' : '') + '>' +
+        (out ? 'Sold out' : 'Add to cart') + '</button>' +
+        '<span class="press-hint">Long-press for details</span></article>';
+    }).join('');
+    Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-add]'), function (b) {
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); addToCart(b.getAttribute('data-add')); });
+    });
+    Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-card]'), function (card) {
+      var id = card.getAttribute('data-card');
+      var timer = null, longPressed = false;
+      card.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+      card.addEventListener('pointerdown', function () {
+        longPressed = false;
+        timer = setTimeout(function () {
+          longPressed = true;
+          if (navigator.vibrate) navigator.vibrate(18);
+          openDetail(id);
+        }, 480);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (evt) {
+        card.addEventListener(evt, function () { if (timer) clearTimeout(timer); });
+      });
+      card.addEventListener('click', function (ev) {
+        if (longPressed) { ev.preventDefault(); return; }
+        openDetail(id);
+      });
+    });
+    observeReveals();
+    renderCartBadge();
+  }
+  function cartQtyForProduct(id) {
+    return Object.keys(state.cart).reduce(function (n, key) {
+      var e = state.cart[key];
+      return n + ((typeof e === 'number' ? key : e.productId) === id ? cartQty(e) : 0);
+    }, 0);
+  }
+  function addToCart(id, qty, variant, note) {
+    qty = qty || 1; variant = variant || ''; note = note || '';
+    var p = productsById()[id];
+    if (!p) return false;
+    if (cartQtyForProduct(id) + qty > p.stock) {
+      toast('Only ' + p.stock + ' left for ' + p.name); return false;
+    }
+    var key = id + '|' + variant + '|' + note;
+    if (!state.cart[key]) state.cart[key] = { productId: id, qty: 0, variant: variant, note: note };
+    state.cart[key].qty += qty;
+    renderCartBadge(); renderCart();
+    var btn = $('cartBtn');
+    btn.classList.remove('bump'); void btn.offsetWidth; btn.classList.add('bump');
+    toast(p.name + (variant ? ' (' + variant + ')' : '') + ' added 🛒');
+    return true;
+  }
+  function renderCartBadge() { $('cartCount').textContent = cartCount(state.cart); }
+  function renderCart() {
+    var byId = productsById();
+    var keys = Object.keys(state.cart);
+    $('cartItems').innerHTML = keys.length ? keys.map(function (key) {
+      var entry = state.cart[key];
+      var p = byId[typeof entry === 'number' ? key : entry.productId]; if (!p) return '';
+      var qty = cartQty(entry);
+      var sub = formatPeso(p.price_cents) + ' each' +
+        (entry.variant ? ' · ' + esc(entry.variant) : '') +
+        (entry.note ? '<br>Note: ' + esc(entry.note) : '');
+      return '<div class="cart-line"><div><strong>' + esc(p.name) + '</strong><br>' +
+        '<span class="muted small">' + sub + '</span><br>' +
+        '<span class="qty"><button data-dec="' + esc(key) + '">−</button><b>' + qty + '</b>' +
+        '<button data-inc="' + esc(key) + '">+</button></span></div>' +
+        '<strong>' + formatPeso(p.price_cents * qty) + '</strong></div>';
+    }).join('') : '<p class="muted">Your cart is empty. Add something tasty 🍳</p>';
+    var total = formatPeso(cartTotalCents(state.cart, byId));
+    $('cartTotal').textContent = total;
+    $('checkoutTotal').textContent = total;
+    Array.prototype.forEach.call($('cartItems').querySelectorAll('[data-inc]'), function (b) {
+      b.addEventListener('click', function () {
+        var e = state.cart[b.getAttribute('data-inc')];
+        if (e) addToCart(e.productId, 1, e.variant, e.note);
+      });
+    });
+    Array.prototype.forEach.call($('cartItems').querySelectorAll('[data-dec]'), function (b) {
+      b.addEventListener('click', function () {
+        var key = b.getAttribute('data-dec');
+        if (!state.cart[key]) return;
+        state.cart[key].qty -= 1;
+        if (state.cart[key].qty <= 0) delete state.cart[key];
+        renderCartBadge(); renderCart();
+      });
+    });
+  }
+
+  function placeOrder(ev) {
+    ev.preventDefault();
+    var data = {
+      name: $('coName').value, phone: $('coPhone').value,
+      fulfillment: document.querySelector('input[name=fulfillment]:checked').value,
+      address: $('coAddress').value, payment: $('coPayment').value, note: $('coNote').value
+    };
+    var err = validateCheckout(data, state.cart);
+    $('checkoutError').textContent = err;
+    if (err) return;
+    if (!state.live) {
+      $('checkoutError').textContent = 'Online ordering is not activated yet (preview menu). Please message Botsilog on Facebook to order.';
+      return;
+    }
+    var variantNotes = Object.keys(state.cart).map(function (key) {
+      var e = state.cart[key], p = productsById()[e.productId];
+      if (!p || (!e.variant && !e.note)) return '';
+      return p.name + (e.variant ? ': ' + e.variant : '') + (e.note ? ' (' + e.note + ')' : '') + ' x' + e.qty;
+    }).filter(Boolean);
+    if (variantNotes.length) {
+      data.note = (data.note ? data.note + ' · ' : '') + variantNotes.join(' · ');
+    }
+    var btn = $('placeOrderBtn');
+    btn.disabled = true; btn.textContent = 'Placing order…';
+    sbFetch('/rest/v1/rpc/botsilog_place_order', {
+      method: 'POST',
+      body: {
+        p_customer_name: data.name.trim(), p_phone: data.phone.trim(),
+        p_fulfillment: data.fulfillment, p_address: data.address.trim(),
+        p_preferred_payment: data.payment, p_note: data.note.trim(),
+        p_items: (function () {
+          var agg = {};
+          Object.keys(state.cart).forEach(function (key) {
+            var e = state.cart[key];
+            agg[e.productId] = (agg[e.productId] || 0) + e.qty;
+          });
+          return Object.keys(agg).map(function (id) {
+            return { product_id: id, quantity: agg[id] };
+          });
+        })()
+      }
+    }).then(function (res) {
+      state.cart = {}; renderCartBadge(); renderCart();
+      $('checkoutForm').hidden = true;
+      var s = $('orderSuccess');
+      s.hidden = false;
+      s.innerHTML = '<div class="success"><div class="big">🎉</div><h3>Order placed!</h3>' +
+        '<p>Your order number is</p><p class="ordernum">' + esc(res.order_number) + '</p>' +
+        '<p>Total: <strong>' + formatPeso(res.total_cents) + '</strong> · Status: <span class="status">' + esc(res.status) + '</span></p>' +
+        '<p class="muted">Botsilog will confirm your order and payment details. ' +
+        'Track it anytime with your order number + mobile number.</p>' +
+        '<button class="btn primary" id="successTrack">Track my order</button> ' +
+        '<button class="btn ghost" id="successClose">Done</button></div>';
+      $('successClose').addEventListener('click', closeCheckout);
+      $('successTrack').addEventListener('click', function () {
+        closeCheckout(); showView('track');
+        $('trackOrderNumber').value = res.order_number;
+        $('trackPhone').value = data.phone;
+      });
+      loadProducts();
+    }).catch(function (e) {
+      $('checkoutError').textContent = e.message;
+    }).finally(function () {
+      btn.disabled = false; btn.textContent = 'Place order';
+    });
+  }
+  function closeCheckout() {
+    $('checkoutOverlay').hidden = true;
+    $('checkoutForm').hidden = false;
+    $('orderSuccess').hidden = true;
+    $('checkoutError').textContent = '';
+  }
+
+
+  /* -------------------------------------------------- product detail popup */
+  var detail = { id: null, qty: 1 };
+  function openDetail(id) {
+    var p = productsById()[id];
+    if (!p) return;
+    detail = { id: id, qty: 1 };
+    $('detailCategory').textContent = p.category;
+    $('detailName').textContent = p.name;
+    $('detailDescription').textContent = p.description || '';
+    $('detailPrice').textContent = formatPeso(p.price_cents);
+    $('detailStock').textContent = p.stock > 0 ? 'Stock ' + p.stock : 'Sold out';
+    $('detailStock').className = 'stock' + (p.stock <= 5 ? ' low' : '');
+    var choices = choicesFor(p);
+    $('detailChoiceWrap').hidden = choices.length < 1;
+    $('detailChoice').innerHTML = choices.map(function (c) {
+      return '<option>' + esc(c) + '</option>';
+    }).join('');
+    $('detailNote').value = '';
+    updateDetail();
+    $('detailOverlay').hidden = false;
+  }
+  function updateDetail() {
+    var p = productsById()[detail.id];
+    if (!p) return;
+    detail.qty = Math.max(1, Math.min(detail.qty, Math.max(p.stock, 1)));
+    $('detailQty').textContent = detail.qty;
+    $('detailTotal').textContent = formatPeso(p.price_cents * detail.qty);
+    $('detailAdd').disabled = p.stock <= 0;
+    $('detailAdd').firstChild.textContent = p.stock <= 0 ? 'Sold out · ' : 'Add to cart · ';
+  }
+  function closeDetail() { $('detailOverlay').hidden = true; }
+
+  /* ------------------------------------------------------ scroll animation */
+  var revealObserver = null;
+  function observeReveals() {
+    var els = document.querySelectorAll('.reveal:not(.in)');
+    if (!('IntersectionObserver' in window) ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      Array.prototype.forEach.call(els, function (el) { el.classList.add('in'); });
+      return;
+    }
+    if (!revealObserver) {
+      revealObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
+    }
+    Array.prototype.forEach.call(els, function (el) { revealObserver.observe(el); });
+  }
+  (function heroParallax() {
+    var logo = document.querySelector('.hero-logo');
+    if (!logo || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var ticking = false;
+    window.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        var y = Math.min(window.scrollY || 0, 420);
+        logo.style.transform = 'translateY(' + (y * 0.14) + 'px) rotate(' + (y * 0.035) + 'deg)';
+        ticking = false;
+      });
+    }, { passive: true });
+  })();
+
+  /* --------------------------------------------------------------- track */
+  function trackOrder(ev) {
+    ev.preventDefault();
+    var box = $('trackResult');
+    box.innerHTML = '<p class="muted">Checking…</p>';
+    sbFetch('/rest/v1/rpc/botsilog_track_order', {
+      method: 'POST',
+      body: { p_order_number: $('trackOrderNumber').value.trim(), p_phone: $('trackPhone').value.trim() }
+    }).then(function (res) {
+      if (!res) {
+        box.innerHTML = '<p class="error">No order found for that number + mobile. Please double-check.</p>';
+        return;
+      }
+      box.innerHTML = '<div class="order-card" style="margin-top:16px">' +
+        '<div class="head"><strong>' + esc(res.order_number) + '</strong>' +
+        '<span class="status ' + esc(res.status) + '">' + esc(res.status) + '</span></div>' +
+        '<ul>' + (res.items || []).map(function (i) {
+          return '<li>' + i.quantity + ' × ' + esc(i.product_name) + ' — ' + formatPeso(i.unit_price_cents * i.quantity) + '</li>';
+        }).join('') + '</ul>' +
+        '<p>Total <strong>' + formatPeso(res.total_cents) + '</strong> · Paid <strong>' + formatPeso(res.paid_cents) +
+        '</strong> · Balance <strong>' + formatPeso(res.balance_cents) + '</strong></p>' +
+        '<p class="muted small">' + esc(res.fulfillment) + ' · preferred payment: ' + esc(res.preferred_payment) + '</p></div>';
+    }).catch(function (e) {
+      box.innerHTML = '<p class="error">' + esc(e.message) + '</p>';
+    });
+  }
+
+  /* --------------------------------------------------------------- staff */
+  function saveSession(s) {
+    state.session = s;
+    if (s) sessionStorage.setItem('botsilog_session', JSON.stringify(s));
+    else sessionStorage.removeItem('botsilog_session');
+  }
+  function login(ev) {
+    ev.preventDefault();
+    $('loginError').textContent = '';
+    fetch(CFG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'apikey': CFG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error(data.error_description || data.msg || 'Sign in failed');
+        saveSession(data);
+        showAdmin();
+      });
+    }).catch(function (e) { $('loginError').textContent = e.message; });
+  }
+  function showAdmin() {
+    $('staffLogin').hidden = true;
+    $('staffAdmin').hidden = false;
+    loadAdmin();
+  }
+  function loadAdmin() {
+    var q = '?select=*&order=created_at.desc&limit=500';
+    Promise.all([
+      sbFetch('/rest/v1/botsilog_orders' + q),
+      sbFetch('/rest/v1/botsilog_order_items?select=*&order=created_at.asc&limit=2000'),
+      sbFetch('/rest/v1/botsilog_payments?select=*&order=paid_at.desc&limit=1000'),
+      sbFetch('/rest/v1/botsilog_products?select=*&order=sort_order.asc,name.asc'),
+      sbFetch('/rest/v1/botsilog_customers?select=*&order=created_at.desc&limit=500')
+    ]).then(function (r) {
+      state.admin = { orders: r[0] || [], items: r[1] || [], payments: r[2] || [], products: r[3] || [], customers: r[4] || [] };
+      state.products = state.admin.products.filter(function (p) { return p.active; });
+      state.live = true; $('previewNotice').hidden = true;
+      renderMenu(); renderStats(); renderOrders(); renderAdminProducts(); renderCustomers(); renderPayments();
+    }).catch(function (e) {
+      toast('Could not load admin data: ' + e.message);
+      if (/jwt|token|401/i.test(e.message)) { saveSession(null); $('staffAdmin').hidden = true; $('staffLogin').hidden = false; }
+    });
+  }
+  function paidFor(orderId) {
+    return state.admin.payments.filter(function (p) { return p.order_id === orderId; })
+      .reduce(function (n, p) { return n + p.amount_cents; }, 0);
+  }
+  function itemsFor(orderId) {
+    return state.admin.items.filter(function (i) { return i.order_id === orderId; });
+  }
+  function manilaDay(iso) {
+    return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  }
+  function renderStats() {
+    var today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    var salesToday = state.admin.payments
+      .filter(function (p) { return manilaDay(p.paid_at) === today; })
+      .reduce(function (n, p) { return n + p.amount_cents; }, 0);
+    var ordersToday = state.admin.orders.filter(function (o) { return manilaDay(o.created_at) === today; }).length;
+    var unpaid = state.admin.orders
+      .filter(function (o) { return o.status !== 'Cancelled'; })
+      .reduce(function (n, o) { return n + Math.max(o.total_cents - paidFor(o.id), 0); }, 0);
+    var pending = state.admin.orders.filter(function (o) { return o.status === 'Pending'; }).length;
+    var low = state.admin.products.filter(function (p) { return p.active && p.stock <= 5; }).length;
+    $('adminStats').innerHTML =
+      stat(formatPeso(salesToday), 'Collected today') + stat(ordersToday, 'Orders today') +
+      stat(pending, 'Pending orders') + stat(formatPeso(unpaid), 'Unpaid balances') +
+      stat(low, 'Low-stock items (≤5)');
+    function stat(v, label) { return '<div class="stat"><b>' + esc(v) + '</b><span>' + esc(label) + '</span></div>'; }
+  }
+  function renderOrders() {
+    var q = $('orderSearch').value.trim().toLowerCase();
+    var sf = $('orderStatusFilter').value;
+    var list = state.admin.orders.filter(function (o) {
+      if (sf && o.status !== sf) return false;
+      if (q && (o.order_number + ' ' + o.customer_name + ' ' + o.customer_phone).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    $('ordersList').innerHTML = list.length ? list.map(function (o) {
+      var paid = paidFor(o.id), bal = Math.max(o.total_cents - paid, 0);
+      var pays = state.admin.payments.filter(function (p) { return p.order_id === o.id; });
+      return '<article class="order-card" data-order="' + o.id + '">' +
+        '<div class="head"><div><strong>' + esc(o.order_number) + '</strong>' +
+        (o.source === 'customer' ? '<span class="badge">Online order</span>' : '') +
+        '<br><span class="muted small">' + esc(o.customer_name) + ' · ' + esc(o.customer_phone) + ' · ' +
+        esc(o.fulfillment) + (o.address ? ' · ' + esc(o.address) : '') + '<br>' +
+        new Date(o.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) +
+        (o.note ? '<br>Note: ' + esc(o.note) : '') + '</span></div>' +
+        '<span class="status ' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
+        '<ul>' + itemsFor(o.id).map(function (i) {
+          return '<li>' + i.quantity + ' × ' + esc(i.product_name) + ' — ' + formatPeso(i.unit_price_cents * i.quantity) + '</li>';
+        }).join('') + '</ul>' +
+        '<p>Total <strong>' + formatPeso(o.total_cents) + '</strong> · Paid <strong>' + formatPeso(paid) +
+        '</strong> · Balance <strong>' + formatPeso(bal) + '</strong> · Preferred: ' + esc(o.preferred_payment) + '</p>' +
+        (pays.length ? '<p class="muted small">Payments: ' + pays.map(function (p) {
+          return formatPeso(p.amount_cents) + ' ' + esc(p.method) + (p.reference ? ' (' + esc(p.reference) + ')' : '');
+        }).join(' · ') + '</p>' : '') +
+        '<div class="row"><label style="margin:0">Status <select data-status="' + o.id + '">' +
+        STATUSES.map(function (s) { return '<option' + (s === o.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') +
+        '</select></label>' +
+        '<button class="btn danger small" data-del-order="' + o.id + '">Delete order</button></div>' +
+        (bal > 0 && o.status !== 'Cancelled' ?
+          '<form class="pay-form" data-pay="' + o.id + '">' +
+          '<label>Amount (₱)<input name="amount" type="number" min="0.01" step="0.01" value="' + (bal / 100) + '" required></label>' +
+          '<label>Method<select name="method"><option value="cash">Cash</option><option value="gcash">GCash</option><option value="bank">Bank</option></select></label>' +
+          '<label>Reference<input name="reference" placeholder="GCash ref #"></label>' +
+          '<label>&nbsp;<button class="btn primary small" type="submit">Record payment</button></label></form>' : '') +
+        '</article>';
+    }).join('') : '<p class="muted">No orders found.</p>';
+
+    Array.prototype.forEach.call($('ordersList').querySelectorAll('[data-status]'), function (sel) {
+      sel.addEventListener('change', function () {
+        sbFetch('/rest/v1/rpc/botsilog_set_order_status', {
+          method: 'POST', body: { p_order_id: sel.getAttribute('data-status'), p_status: sel.value }
+        }).then(function () { toast('Status updated'); loadAdmin(); })
+          .catch(function (e) { toast(e.message); loadAdmin(); });
+      });
+    });
+    Array.prototype.forEach.call($('ordersList').querySelectorAll('[data-del-order]'), function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Delete this order? Stock will be returned.')) return;
+        sbFetch('/rest/v1/rpc/botsilog_delete_order', {
+          method: 'POST', body: { p_order_id: b.getAttribute('data-del-order') }
+        }).then(function () { toast('Order deleted'); loadAdmin(); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+    Array.prototype.forEach.call($('ordersList').querySelectorAll('[data-pay]'), function (form) {
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(form);
+        sbFetch('/rest/v1/botsilog_payments', {
+          method: 'POST', prefer: 'return=minimal',
+          body: {
+            order_id: form.getAttribute('data-pay'),
+            amount_cents: Math.round(parseFloat(fd.get('amount')) * 100),
+            method: fd.get('method'), reference: String(fd.get('reference') || '')
+          }
+        }).then(function () { toast('Payment recorded 💸'); loadAdmin(); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function renderAdminProducts() {
+    var q = $('productSearch').value.trim().toLowerCase();
+    var list = state.admin.products.filter(function (p) {
+      return !q || (p.name + ' ' + p.category + ' ' + p.sku).toLowerCase().indexOf(q) >= 0;
+    });
+    $('productsList').innerHTML = list.map(function (p) {
+      return '<div class="list-card"><div class="head row" style="justify-content:space-between">' +
+        '<div><strong>' + esc(p.name) + '</strong> <span class="badge">' + esc(p.category) + '</span>' +
+        (p.active ? '' : '<span class="badge">Inactive</span>') +
+        '<br><span class="muted small">' + esc(p.sku) + ' · ' + esc(p.description || '') + '</span></div>' +
+        '<div><strong>' + formatPeso(p.price_cents) + '</strong> · Stock ' + p.stock + '</div></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost small" data-edit-product="' + p.id + '">Edit</button>' +
+        '<button class="btn danger small" data-del-product="' + p.id + '">Delete</button></div></div>';
+    }).join('') || '<p class="muted">No products.</p>';
+    Array.prototype.forEach.call($('productsList').querySelectorAll('[data-edit-product]'), function (b) {
+      b.addEventListener('click', function () {
+        var p = state.admin.products.filter(function (x) { return x.id === b.getAttribute('data-edit-product'); })[0];
+        if (!p) return;
+        $('pfId').value = p.id; $('pfName').value = p.name; $('pfSku').value = p.sku;
+        $('pfCategory').value = p.category; $('pfPrice').value = p.price_cents / 100;
+        $('pfStock').value = p.stock; $('pfDescription').value = p.description || '';
+        $('pfActive').checked = !!p.active;
+        $('productFormTitle').textContent = 'Edit product';
+        $('productForm').scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+    Array.prototype.forEach.call($('productsList').querySelectorAll('[data-del-product]'), function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Delete this product? Past orders keep their item names.')) return;
+        sbFetch('/rest/v1/botsilog_products?id=eq.' + b.getAttribute('data-del-product'), { method: 'DELETE' })
+          .then(function () { toast('Product deleted'); loadAdmin(); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function saveProduct(ev) {
+    ev.preventDefault();
+    var body = {
+      name: $('pfName').value.trim(), sku: $('pfSku').value.trim(),
+      category: $('pfCategory').value, description: $('pfDescription').value.trim(),
+      price_cents: Math.round(parseFloat($('pfPrice').value) * 100),
+      stock: parseInt($('pfStock').value, 10), active: $('pfActive').checked
+    };
+    var id = $('pfId').value;
+    var req = id
+      ? sbFetch('/rest/v1/botsilog_products?id=eq.' + id, { method: 'PATCH', prefer: 'return=minimal', body: body })
+      : sbFetch('/rest/v1/botsilog_products', { method: 'POST', prefer: 'return=minimal', body: body });
+    req.then(function () { toast('Product saved'); resetProductForm(); loadAdmin(); })
+      .catch(function (e) { toast(e.message); });
+  }
+  function resetProductForm() {
+    $('productForm').reset(); $('pfId').value = ''; $('pfActive').checked = true;
+    $('productFormTitle').textContent = 'Add product';
+  }
+  function renderCustomers() {
+    var q = $('customerSearch').value.trim().toLowerCase();
+    var list = state.admin.customers.filter(function (c) {
+      return !q || (c.name + ' ' + c.phone + ' ' + c.address).toLowerCase().indexOf(q) >= 0;
+    });
+    $('customersList').innerHTML = list.map(function (c) {
+      var orders = state.admin.orders.filter(function (o) { return o.customer_id === c.id; }).length;
+      return '<div class="list-card"><strong>' + esc(c.name) + '</strong><br>' +
+        '<span class="muted small">' + esc(c.phone) + (c.address ? ' · ' + esc(c.address) : '') +
+        ' · ' + orders + ' order(s)</span></div>';
+    }).join('') || '<p class="muted">No customers yet.</p>';
+  }
+  function renderPayments() {
+    var q = $('paymentSearch').value.trim().toLowerCase();
+    var byId = {}; state.admin.orders.forEach(function (o) { byId[o.id] = o; });
+    var list = state.admin.payments.filter(function (p) {
+      var o = byId[p.order_id] || {};
+      return !q || ((o.order_number || '') + ' ' + p.method + ' ' + p.reference).toLowerCase().indexOf(q) >= 0;
+    });
+    $('paymentsList').innerHTML = list.map(function (p) {
+      var o = byId[p.order_id] || {};
+      return '<div class="list-card"><div class="row" style="justify-content:space-between">' +
+        '<div><strong>' + formatPeso(p.amount_cents) + '</strong> · ' + esc(p.method) +
+        (p.reference ? ' · Ref ' + esc(p.reference) : '') +
+        '<br><span class="muted small">' + esc(o.order_number || '') + ' · ' + esc(o.customer_name || '') + ' · ' +
+        new Date(p.paid_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + '</span></div>' +
+        '<button class="btn danger small" data-del-payment="' + p.id + '">Delete</button></div></div>';
+    }).join('') || '<p class="muted">No payments yet.</p>';
+    Array.prototype.forEach.call($('paymentsList').querySelectorAll('[data-del-payment]'), function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Delete this payment record?')) return;
+        sbFetch('/rest/v1/botsilog_payments?id=eq.' + b.getAttribute('data-del-payment'), { method: 'DELETE' })
+          .then(function () { toast('Payment deleted'); loadAdmin(); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function downloadCsv(filename, rows) {
+    var csv = rows.map(function (r) { return r.map(csvCell).join(','); }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = filename; a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  function exportOrders() {
+    var rows = [['Order number', 'Date', 'Customer', 'Phone', 'Fulfillment', 'Address', 'Status',
+      'Preferred payment', 'Items', 'Total PHP', 'Paid PHP', 'Balance PHP', 'Note']];
+    state.admin.orders.forEach(function (o) {
+      var paid = paidFor(o.id);
+      rows.push([o.order_number, o.created_at, o.customer_name, o.customer_phone, o.fulfillment,
+        o.address, o.status, o.preferred_payment,
+        itemsFor(o.id).map(function (i) { return i.quantity + 'x ' + i.product_name; }).join('; '),
+        (o.total_cents / 100).toFixed(2), (paid / 100).toFixed(2),
+        (Math.max(o.total_cents - paid, 0) / 100).toFixed(2), o.note]);
+    });
+    downloadCsv('botsilog-orders.csv', rows);
+  }
+  function exportPayments() {
+    var byId = {}; state.admin.orders.forEach(function (o) { byId[o.id] = o; });
+    var rows = [['Date', 'Order number', 'Customer', 'Amount PHP', 'Method', 'Reference', 'Note']];
+    state.admin.payments.forEach(function (p) {
+      var o = byId[p.order_id] || {};
+      rows.push([p.paid_at, o.order_number || '', o.customer_name || '',
+        (p.amount_cents / 100).toFixed(2), p.method, p.reference, p.note]);
+    });
+    downloadCsv('botsilog-payments.csv', rows);
+  }
+
+  /* ----------------------------------------------------------------- nav */
+  function showView(name) {
+    ['shop', 'track', 'staff'].forEach(function (v) {
+      $('view-' + v).hidden = v !== name;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (b) {
+      if (b.classList.contains('navbtn')) b.classList.toggle('active', b.getAttribute('data-nav') === name);
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (b) {
+    b.addEventListener('click', function (ev) { ev.preventDefault(); showView(b.getAttribute('data-nav')); });
+  });
+  $('searchInput').addEventListener('input', function () { state.search = this.value; renderMenu(); });
+  $('cartBtn').addEventListener('click', function () { renderCart(); $('cartOverlay').hidden = false; });
+  $('cartClose').addEventListener('click', function () { $('cartOverlay').hidden = true; });
+  $('cartOverlay').addEventListener('click', function (ev) { if (ev.target === this) this.hidden = true; });
+  $('checkoutOpen').addEventListener('click', function () {
+    if (cartCount(state.cart) < 1) { toast('Your cart is empty'); return; }
+    $('cartOverlay').hidden = true;
+    renderCart();
+    $('checkoutOverlay').hidden = false;
+  });
+  $('checkoutClose').addEventListener('click', closeCheckout);
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=fulfillment]'), function (r) {
+    r.addEventListener('change', function () {
+      $('coAddressWrap').hidden = document.querySelector('input[name=fulfillment]:checked').value !== 'delivery';
+    });
+  });
+  $('checkoutForm').addEventListener('submit', placeOrder);
+  $('detailClose').addEventListener('click', closeDetail);
+  $('detailOverlay').addEventListener('click', function (ev) { if (ev.target === this) closeDetail(); });
+  $('detailInc').addEventListener('click', function () { detail.qty += 1; updateDetail(); });
+  $('detailDec').addEventListener('click', function () { detail.qty -= 1; updateDetail(); });
+  $('detailAdd').addEventListener('click', function () {
+    var variant = $('detailChoiceWrap').hidden ? '' : $('detailChoice').value;
+    if (addToCart(detail.id, detail.qty, variant, $('detailNote').value.trim())) closeDetail();
+  });
+  $('trackForm').addEventListener('submit', trackOrder);
+  $('loginForm').addEventListener('submit', login);
+  $('logoutBtn').addEventListener('click', function () {
+    saveSession(null);
+    $('staffAdmin').hidden = true; $('staffLogin').hidden = false;
+  });
+  $('refreshAdmin').addEventListener('click', loadAdmin);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-admin-tab]'), function (b) {
+    b.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-admin-tab]'), function (x) {
+        x.classList.toggle('active', x === b);
+        $('admin-' + x.getAttribute('data-admin-tab')).hidden = x !== b;
+      });
+    });
+  });
+  $('orderSearch').addEventListener('input', renderOrders);
+  $('orderStatusFilter').addEventListener('change', renderOrders);
+  $('productSearch').addEventListener('input', renderAdminProducts);
+  $('customerSearch').addEventListener('input', renderCustomers);
+  $('paymentSearch').addEventListener('input', renderPayments);
+  $('productForm').addEventListener('submit', saveProduct);
+  $('pfReset').addEventListener('click', resetProductForm);
+  $('exportOrders').addEventListener('click', exportOrders);
+  $('exportPayments').addEventListener('click', exportPayments);
+
+  /* ----------------------------------------------------------------- PWA */
+  var deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', function (ev) {
+    ev.preventDefault(); deferredInstall = ev; $('installBtn').hidden = false;
+  });
+  $('installBtn').addEventListener('click', function () {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    deferredInstall.userChoice.then(function () { deferredInstall = null; $('installBtn').hidden = true; });
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache is optional */ });
+  }
+
+  renderChips();
+  renderMenu();
+  renderCart();
+  loadProducts();
+  if (state.session && state.session.access_token) showAdmin();
+})();
