@@ -56,7 +56,7 @@
 
   // Exported for node-based verification tests.
   var api = { formatPeso: formatPeso, cartTotalCents: cartTotalCents, cartCount: cartCount,
-              validateCheckout: validateCheckout, choicesFor: choicesFor, findNewOrders: findNewOrders,
+              validateCheckout: validateCheckout, choicesFor: choicesFor, findNewOrders: findNewOrders, groupInfo: groupInfo,
               CATEGORIES: CATEGORIES, STATUSES: STATUSES };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
   if (typeof window !== 'undefined') { window.BotsilogTest = api; }
@@ -134,12 +134,35 @@
     });
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
-  function menuRow(p, idx, inPopup) {
+  /* Poster sub-grouping (display only): variant rows under a group header,
+     exactly like the printed menu. Products/order data are unchanged. */
+  function groupInfo(p) {
+    var n = p.name || '';
+    var m = n.match(/^Buldak Samyang \+ Fried Egg \+ Spam \((.+)\)$/);
+    if (m) return { group: 'Buldak Samyang + Fried Egg + Spam', label: m[1] };
+    m = n.match(/^Pancit Canton \((.+)\)$/);
+    if (m) return { group: 'Pancit Canton', label: m[1] };
+    if (/^(Coke|Royal|Sprite) Mismo$/.test(n)) return { group: 'Soft Drinks', label: n };
+    return null;
+  }
+  function menuRowsHtml(items, startIdx, inPopup) {
+    var idx = startIdx || 0, lastGroup = null, html = '';
+    items.forEach(function (p) {
+      var g = groupInfo(p);
+      if (g && g.group !== lastGroup) {
+        html += '<div class="menu-group" aria-hidden="true">' + esc(g.group) + '</div>';
+      }
+      lastGroup = g ? g.group : null;
+      html += menuRow(p, idx++, inPopup, g ? g.label : null);
+    });
+    return { html: html, nextIdx: idx };
+  }
+  function menuRow(p, idx, inPopup, displayLabel) {
     var out = p.stock <= 0;
-    return '<article class="menu-row' + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
+    return '<article class="menu-row' + (displayLabel ? ' menu-row--variant' : '') + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
       '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
       (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
-      '<span class="menu-main"><span class="menu-name">' + esc(p.name) +
+      '<span class="menu-main"><span class="menu-name">' + esc(displayLabel || p.name) +
       (isNewItem(p) ? '<span class="new-badge">NEW</span>' : '') + '</span>' +
       (out ? '<span class="menu-desc sold">Sold out</span>' :
         (p.stock <= 5 ? '<span class="menu-desc low">Only ' + p.stock + ' left</span>' : '')) +
@@ -186,7 +209,7 @@
     if (!items.length) return;
     $('catPopupTitle').textContent = cat;
     $('catPopupNote').hidden = cat !== 'Silog Meals';
-    $('catPopupRows').innerHTML = items.map(function (p, i) { return menuRow(p, i, true); }).join('');
+    $('catPopupRows').innerHTML = menuRowsHtml(items, 0, true).html;
     bindMenuRows($('catPopupRows'));
     $('catOverlay').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -220,7 +243,7 @@
         '" aria-label="Open ' + esc(c) + ' full screen"><span>' + esc(c) +
         '<i class="cat-expand" aria-hidden="true">⤢</i></span></button></h2>' +
         (c === 'Silog Meals' ? '<p class="cat-note">(Served with Garlic Rice and Fried Egg)</p>' : '') +
-        '<div class="cat-rows">' + items.map(function (p) { return menuRow(p, idx++); }).join('') + '</div></section>';
+        '<div class="cat-rows">' + (function () { var r = menuRowsHtml(items, idx, false); idx = r.nextIdx; return r.html; })() + '</div></section>';
     }).join('');
     bindMenuRows($('menuGrid'));
     Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-cat-open]'), function (b) {
