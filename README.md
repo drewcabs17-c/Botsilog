@@ -25,3 +25,5 @@ Orders, stock, and payments are stored in Supabase (`botsilog_*` tables).
 
 The Android app (`Botsilog.apk`, package `com.botsilog.app`) opens this
 same site, so website and app share one database.
+
+<!-- Pages deployment trigger: 2026-12-27 -->
