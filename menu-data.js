@@ -374,38 +374,5 @@ window.BOTSILOG_FALLBACK_MENU = [
     "stock": 20,
     "active": true,
     "sort_order": 34
-  },
-  {
-    "id": "fallback-35",
-    "sku": "BOT-MORE-01",
-    "name": "French Fries",
-    "description": "Flavors: Cheese, BBQ, Sour & Cream",
-    "category": "More",
-    "price_cents": 5500,
-    "stock": 19,
-    "active": true,
-    "sort_order": 35
-  },
-  {
-    "id": "fallback-36",
-    "sku": "BOT-MORE-02",
-    "name": "Pork Sisig",
-    "description": "Regular/Spicy add 10 Pesos",
-    "category": "More",
-    "price_cents": 12000,
-    "stock": 19,
-    "active": true,
-    "sort_order": 36
-  },
-  {
-    "id": "fallback-37",
-    "sku": "BOT-MORE-03",
-    "name": "Regular Burger",
-    "description": "Delicious Beef Fatty Burger",
-    "category": "More",
-    "price_cents": 4500,
-    "stock": 19,
-    "active": true,
-    "sort_order": 37
   }
 ];

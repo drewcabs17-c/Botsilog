@@ -41,7 +41,7 @@
     <div id="previewNotice" class="notice" hidden>
       👀 Preview menu — online ordering activates once setup is finished. You can browse the full menu now.
     </div>
-    <p class="hint">👆 Tap any menu item to pop it up — choose flavor &amp; quantity, then Add to order.</p>
+    <p class="hint">👆 Tap any menu item to pop it up — set quantity, then Add to order.</p>
     <div class="shop-tools">
       <input id="searchInput" type="search" placeholder="Search menu… e.g. sisig, ramen, halo halo" aria-label="Search menu">
     </div>
@@ -84,6 +84,7 @@
       <div class="admin-head">
         <h2>Manage store</h2>
         <div>
+          <button id="soundToggle" class="btn ghost">🔔 Sound on</button>
           <button id="refreshAdmin" class="btn ghost">↻ Refresh</button>
           <button id="logoutBtn" class="btn ghost">Sign out</button>
         </div>
@@ -119,7 +120,7 @@
             <label>Category
               <select id="pfCategory">
                 <option>Silog Meals</option><option>Solo Meals</option><option>Sides</option>
-                <option>Add-ons</option><option>Drinks</option><option>Cold Desserts</option><option>More</option>
+                <option>Add-ons</option><option>Drinks</option><option>Cold Desserts</option>
               </select>
             </label>
             <label>Price (₱) <input id="pfPrice" type="number" min="0" step="0.01" required></label>
@@ -210,7 +211,7 @@
     <p class="desc" id="detailDescription"></p>
     <div class="rowline detail-price-row"><span class="price" id="detailPrice"></span>
       <span class="stock" id="detailStock"></span></div>
-    <label id="detailChoiceWrap" hidden>Choose
+    <label id="detailChoiceWrap" hidden>Flavor / choice
       <select id="detailChoice"></select>
     </label>
     <label>Note (optional)

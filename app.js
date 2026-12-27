@@ -4,7 +4,7 @@
 (function () {
   var CFG = (typeof window !== 'undefined' && window.BOTSILOG_CONFIG) || {};
   var FALLBACK = (typeof window !== 'undefined' && window.BOTSILOG_FALLBACK_MENU) || [];
-  var CATEGORIES = ['All', 'Silog Meals', 'Solo Meals', 'Sides', 'Add-ons', 'Drinks', 'Cold Desserts', 'More'];
+  var CATEGORIES = ['All', 'Silog Meals', 'Solo Meals', 'Sides', 'Add-ons', 'Drinks', 'Cold Desserts'];
   var STATUSES = ['Pending', 'Preparing', 'Ready', 'Completed', 'Cancelled'];
 
   function formatPeso(cents) {
@@ -29,8 +29,11 @@
     if (m) return m[1].split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     if (/Mild \/ Spicy/.test(d)) return ['Mild', 'Spicy'];
     if (/Marinated \/ Breaded/.test(d)) return ['Marinated', 'Breaded'];
-    if (product && product.name === 'Pork Sisig') return ['Regular', 'Spicy (+₱10, confirmed by staff)'];
     return [];
+  }
+  function findNewOrders(knownIds, orders) {
+    if (!knownIds) return [];
+    return (orders || []).filter(function (o) { return !knownIds[o.id]; });
   }
   function validateCheckout(data, cart) {
     if (!cart || cartCount(cart) < 1) return 'Your cart is empty.';
@@ -53,7 +56,8 @@
 
   // Exported for node-based verification tests.
   var api = { formatPeso: formatPeso, cartTotalCents: cartTotalCents, cartCount: cartCount,
-              validateCheckout: validateCheckout, choicesFor: choicesFor, CATEGORIES: CATEGORIES, STATUSES: STATUSES };
+              validateCheckout: validateCheckout, choicesFor: choicesFor, findNewOrders: findNewOrders,
+              CATEGORIES: CATEGORIES, STATUSES: STATUSES };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
   if (typeof window !== 'undefined') { window.BotsilogTest = api; }
   if (typeof document === 'undefined') return;
@@ -66,9 +70,12 @@
   };
   try { state.session = JSON.parse(sessionStorage.getItem('botsilog_session') || 'null'); } catch (e) { state.session = null; }
 
-  function toast(msg) {
+  var toastTimer = null;
+  function toast(msg, ms, cls) {
     var t = $('toast'); t.textContent = msg; t.hidden = false;
-    setTimeout(function () { t.hidden = true; }, 3200);
+    t.className = 'toast' + (cls ? ' ' + cls : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, ms || 3200);
   }
   function productsById() {
     var m = {}; state.products.forEach(function (p) { m[p.id] = p; }); return m;
@@ -106,7 +113,7 @@
     if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY) { renderMenu(); return; }
     sbFetch('/rest/v1/botsilog_products?select=*&active=eq.true&order=sort_order.asc,name.asc')
       .then(function (rows) {
-        if (rows && rows.length) { state.products = rows; state.live = true; }
+        if (rows && rows.length) { state.products = rows.filter(function (p) { return p.category !== 'More'; }); state.live = true; }
         $('previewNotice').hidden = state.live;
         renderMenu();
       })
@@ -147,6 +154,7 @@
   function renderMenu() {
     var q = state.search.trim().toLowerCase();
     var list = state.products.filter(function (p) {
+      if (p.category === 'More') return false;
       if (state.category !== 'All' && p.category !== state.category) return false;
       if (q && (p.name + ' ' + p.description + ' ' + p.category).toLowerCase().indexOf(q) < 0) return false;
       return true;
@@ -349,6 +357,7 @@
     $('detailChoice').innerHTML = choices.map(function (c) {
       return '<option>' + esc(c) + '</option>';
     }).join('');
+    if (choices.length) $('detailChoice').selectedIndex = 0;
     $('detailNote').value = '';
     updateDetail();
     $('detailOverlay').hidden = false;
@@ -427,6 +436,80 @@
     });
   }
 
+  /* ------------------------------------------- new-order notifications */
+  var knownOrderIds = null;   // null until first admin load (no ding for old orders)
+  var orderPollTimer = null;
+  var soundOn = true;
+  var audioCtx = null;
+  function ensureAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { /* sound is best-effort */ }
+  }
+  function playChime() {
+    if (!soundOn) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    try {
+      var t0 = audioCtx.currentTime;
+      [[880, 0], [1318.5, 0.16]].forEach(function (note) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine'; osc.frequency.value = note[0];
+        gain.gain.setValueAtTime(0.0001, t0 + note[1]);
+        gain.gain.exponentialRampToValueAtTime(0.35, t0 + note[1] + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note[1] + 0.55);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t0 + note[1]); osc.stop(t0 + note[1] + 0.6);
+      });
+    } catch (e) { /* ignore */ }
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  }
+  function notifyNewOrders(newOrders) {
+    if (!newOrders.length) return;
+    playChime();
+    var o = newOrders[0];
+    var msg = '🔔 New order ' + o.order_number + ' — ' + o.customer_name + ' · ' + formatPeso(o.total_cents) +
+      (newOrders.length > 1 ? ' (+' + (newOrders.length - 1) + ' more)' : '');
+    toast(msg, 8000, 'new-order');
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('Botsilog — new order! 🍳', {
+          body: o.order_number + ' · ' + o.customer_name + ' · ' + formatPeso(o.total_cents),
+          icon: 'icons/icon.svg', tag: 'botsilog-' + o.order_number
+        });
+      }
+    } catch (e) { /* in-page toast already shown */ }
+  }
+  function rememberOrders(orders) {
+    knownOrderIds = {};
+    (orders || []).forEach(function (o) { knownOrderIds[o.id] = true; });
+  }
+  function pollOrders() {
+    if (!state.session || !state.session.access_token) return;
+    sbFetch('/rest/v1/botsilog_orders?select=id,order_number,customer_name,total_cents&order=created_at.desc&limit=50')
+      .then(function (rows) {
+        if (knownOrderIds === null) { rememberOrders(rows); return; }
+        var fresh = findNewOrders(knownOrderIds, rows);
+        if (fresh.length) { notifyNewOrders(fresh); loadAdmin(); }
+      })
+      .catch(function () { /* keep polling quietly */ })
+      .finally(function () { scheduleOrderPoll(); });
+  }
+  function scheduleOrderPoll() {
+    if (orderPollTimer) clearTimeout(orderPollTimer);
+    if (!state.session || !state.session.access_token) return;
+    orderPollTimer = setTimeout(pollOrders, document.hidden ? 30000 : 15000);
+  }
+  function startOrderPolling() { scheduleOrderPoll(); }
+  function stopOrderPolling() {
+    if (orderPollTimer) clearTimeout(orderPollTimer);
+    orderPollTimer = null; knownOrderIds = null;
+  }
+
   /* --------------------------------------------------------------- staff */
   function saveSession(s) {
     state.session = s;
@@ -435,6 +518,10 @@
   }
   function login(ev) {
     ev.preventDefault();
+    ensureAudio();
+    try {
+      if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    } catch (e) { /* optional */ }
     $('loginError').textContent = '';
     fetch(CFG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
       method: 'POST',
@@ -451,6 +538,7 @@
   function showAdmin() {
     $('staffLogin').hidden = true;
     $('staffAdmin').hidden = false;
+    startOrderPolling();
     loadAdmin();
   }
   function loadAdmin() {
@@ -463,12 +551,18 @@
       sbFetch('/rest/v1/botsilog_customers?select=*&order=created_at.desc&limit=500')
     ]).then(function (r) {
       state.admin = { orders: r[0] || [], items: r[1] || [], payments: r[2] || [], products: r[3] || [], customers: r[4] || [] };
-      state.products = state.admin.products.filter(function (p) { return p.active; });
+      if (knownOrderIds === null) rememberOrders(state.admin.orders);
+      else {
+        var freshOrders = findNewOrders(knownOrderIds, state.admin.orders);
+        rememberOrders(state.admin.orders);
+        if (freshOrders.length) notifyNewOrders(freshOrders);
+      }
+      state.products = state.admin.products.filter(function (p) { return p.active && p.category !== 'More'; });
       state.live = true; $('previewNotice').hidden = true;
       renderMenu(); renderStats(); renderOrders(); renderAdminProducts(); renderCustomers(); renderPayments();
     }).catch(function (e) {
       toast('Could not load admin data: ' + e.message);
-      if (/jwt|token|401/i.test(e.message)) { saveSession(null); $('staffAdmin').hidden = true; $('staffLogin').hidden = false; }
+      if (/jwt|token|401/i.test(e.message)) { stopOrderPolling(); saveSession(null); $('staffAdmin').hidden = true; $('staffLogin').hidden = false; }
     });
   }
   function paidFor(orderId) {
@@ -632,10 +726,21 @@
     });
     $('customersList').innerHTML = list.map(function (c) {
       var orders = state.admin.orders.filter(function (o) { return o.customer_id === c.id; }).length;
-      return '<div class="list-card"><strong>' + esc(c.name) + '</strong><br>' +
+      return '<div class="list-card"><div class="row" style="justify-content:space-between">' +
+        '<div><strong>' + esc(c.name) + '</strong><br>' +
         '<span class="muted small">' + esc(c.phone) + (c.address ? ' · ' + esc(c.address) : '') +
-        ' · ' + orders + ' order(s)</span></div>';
+        ' · ' + orders + ' order(s)</span></div>' +
+        '<button class="btn danger small" data-del-customer="' + c.id + '">Delete customer</button></div></div>';
     }).join('') || '<p class="muted">No customers yet.</p>';
+    Array.prototype.forEach.call($('customersList').querySelectorAll('[data-del-customer]'), function (b) {
+      b.addEventListener('click', function () {
+        var c = state.admin.customers.filter(function (x) { return x.id === b.getAttribute('data-del-customer'); })[0];
+        if (!confirm('Delete customer ' + (c ? c.name : '') + '? Their past orders will stay, only the customer record is removed.')) return;
+        sbFetch('/rest/v1/botsilog_customers?id=eq.' + b.getAttribute('data-del-customer'), { method: 'DELETE' })
+          .then(function () { toast('Customer deleted'); loadAdmin(); })
+          .catch(function (e) { toast('Could not delete customer: ' + e.message); });
+      });
+    });
   }
   function renderPayments() {
     var q = $('paymentSearch').value.trim().toLowerCase();
@@ -734,10 +839,18 @@
   $('trackForm').addEventListener('submit', trackOrder);
   $('loginForm').addEventListener('submit', login);
   $('logoutBtn').addEventListener('click', function () {
+    stopOrderPolling();
     saveSession(null);
     $('staffAdmin').hidden = true; $('staffLogin').hidden = false;
   });
   $('refreshAdmin').addEventListener('click', loadAdmin);
+  $('soundToggle').addEventListener('click', function () {
+    soundOn = !soundOn;
+    this.textContent = soundOn ? '🔔 Sound on' : '🔕 Sound off';
+    if (soundOn) playChime();
+    toast(soundOn ? 'New-order sound on 🔔' : 'New-order sound off 🔕');
+  });
+  document.addEventListener('pointerdown', function () { if (state.session) ensureAudio(); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-admin-tab]'), function (b) {
     b.addEventListener('click', function () {
       Array.prototype.forEach.call(document.querySelectorAll('[data-admin-tab]'), function (x) {
