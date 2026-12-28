@@ -18,21 +18,15 @@
     (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||
     navigator.standalone===true;
   if(isApp){document.documentElement.classList.add('app-mobile');
-    /* Round 14 TRUE size lock: fixed 360px mobile canvas, scaled to
-       fit the physical screen. Desktop-site / Mobile-site browser
-       choice cannot change the app size or layout. */
-    var lockVp=function(){var vp=document.querySelector('meta[name="viewport"]');
-      var sw=(window.screen&&screen.width)||360;
-      var scale=Math.round((sw/360)*1000)/1000;
-      if(vp)vp.setAttribute('content','width=360, initial-scale='+scale+', maximum-scale='+scale+', minimum-scale='+scale+', user-scalable=no, viewport-fit=cover');};
-    lockVp();
-    window.addEventListener('resize',lockVp);
-    window.addEventListener('orientationchange',lockVp);
+    /* Round 16 fluid fit: device-width viewport, no fixed canvas.
+       App fills the physical screen width exactly on open, locked. */
+    var vp=document.querySelector('meta[name="viewport"]');
+    if(vp)vp.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
     try{sessionStorage.setItem('botsilog-app','1');}catch(e){}}
 }catch(e){}})();
 </script>
-<link rel="manifest" href="manifest.webmanifest?v=21">
-<link rel="stylesheet" href="styles.css?v=21">
+<link rel="manifest" href="manifest.webmanifest?v=22">
+<link rel="stylesheet" href="styles.css?v=22">
 </head>
 <body>
 <header class="topbar">
@@ -262,8 +256,8 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="config.js?v=21"></script>
-<script src="menu-data.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="menu-data.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>
