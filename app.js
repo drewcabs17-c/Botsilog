@@ -19,12 +19,12 @@
       window.navigator.standalone === true;
     if (isAppMobile) {
       document.documentElement.classList.add('app-mobile');
-      /* Round 14 TRUE size lock: 412px canvas scaled to screen. */
+      /* Round 15 zoom-to-fit lock: 360px canvas scaled to screen. */
       var lockAppViewport = function () {
         var vpMeta = document.querySelector('meta[name="viewport"]');
-        var sw = (window.screen && screen.width) || 412;
-        var scale = Math.round((sw / 412) * 1000) / 1000;
-        if (vpMeta) vpMeta.setAttribute('content', 'width=412, initial-scale=' + scale + ', maximum-scale=' + scale + ', minimum-scale=' + scale + ', user-scalable=no, viewport-fit=cover');
+        var sw = (window.screen && screen.width) || 360;
+        var scale = Math.round((sw / 360) * 1000) / 1000;
+        if (vpMeta) vpMeta.setAttribute('content', 'width=360, initial-scale=' + scale + ', maximum-scale=' + scale + ', minimum-scale=' + scale + ', user-scalable=no, viewport-fit=cover');
       };
       lockAppViewport();
       window.addEventListener('resize', lockAppViewport);
@@ -1124,10 +1124,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '19'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '20'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '19'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '20'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {

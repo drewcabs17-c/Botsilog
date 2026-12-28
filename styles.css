@@ -1014,3 +1014,28 @@ html.app-mobile .chips{display:flex!important;flex-wrap:wrap!important;justify-c
 html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{width:392px!important;max-width:392px!important}
 html.app-mobile .detail-modal,html.app-mobile .modal{width:388px!important;max-width:388px!important}
 html.app-mobile .drawer{width:388px!important;max-width:388px!important}
+
+/* ---- Round 15 (Drew): zoom-to-fit. 360px app canvas scaled to the
+   physical screen = ~14% bigger on a 412px phone, edge-to-edge. ---- */
+html.app-mobile body{width:360px!important;max-width:360px!important;margin-left:auto!important;margin-right:auto!important}
+html.app-mobile main{width:360px!important;max-width:360px!important;margin-left:auto!important;margin-right:auto!important;padding:14px 12px 36px!important;box-sizing:border-box!important}
+html.app-mobile .topbar{width:360px!important;max-width:360px!important;margin-left:auto!important;margin-right:auto!important;padding:8px 8px!important;box-sizing:border-box!important}
+html.app-mobile .brand img{width:32px!important;height:32px!important}
+html.app-mobile .brand strong{font-size:1.05rem!important}
+html.app-mobile .navbtn{padding:8px 12px!important;font-size:.95rem!important}
+html.app-mobile .hero-logo{width:112px!important;height:112px!important}
+html.app-mobile .hero h1{font-size:2.45rem!important}
+html.app-mobile .chip{padding:9px 14px!important;font-size:.94rem!important}
+html.app-mobile .poster-footer{width:340px!important;max-width:340px!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important}
+html.app-mobile .menu-row{grid-template-columns:minmax(0,1fr) minmax(8px,auto) 82px 32px!important;column-gap:7px!important}
+html.app-mobile .menu-name{font-size:.92rem!important;letter-spacing:0!important}
+html.app-mobile .cat-solo-meals .menu-name{font-size:.85rem!important}
+html.app-mobile .cat-add-ons .menu-name,html.app-mobile .cat-drinks .menu-name,html.app-mobile .cat-cold-desserts .menu-name{font-size:.92rem!important}
+html.app-mobile .menu-price{font-size:1rem!important;width:82px!important}
+html.app-mobile .menu-add{width:32px!important;height:32px!important}
+html.app-mobile .cat-popup-rows .menu-row{grid-template-columns:minmax(0,1fr) minmax(8px,auto) 82px 32px!important}
+html.app-mobile .cat-popup-rows .menu-price{font-size:1rem!important}
+html.app-mobile .cat-popup-rows .menu-add{width:32px!important;height:32px!important}
+html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{width:340px!important;max-width:340px!important}
+html.app-mobile .detail-modal,html.app-mobile .modal{width:340px!important;max-width:340px!important}
+html.app-mobile .drawer{width:340px!important;max-width:340px!important}
