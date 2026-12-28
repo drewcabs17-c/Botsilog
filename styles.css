@@ -991,3 +991,26 @@ html.app-mobile .drawer{width:calc(100% - 24px)!important;max-width:420px!import
 html.app-mobile .cat-popup-rows .menu-row{grid-template-columns:minmax(0,auto) minmax(10px,1fr) 92px 34px!important}
 html.app-mobile .cat-popup-rows .menu-price{font-size:1.05rem!important}
 html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!important}
+
+
+/* ---- Round 14 (Drew): TRUE 412px mobile canvas lock for the APP.
+   Viewport meta is forced to width=412 scaled to the physical screen
+   (see index.html/app.js), and the app column itself is exactly
+   412px. Desktop-site or Mobile-site browser choice cannot change
+   app size/layout; it always renders like the mobile screenshot. ---- */
+html.app-mobile{overflow-x:hidden!important}
+html.app-mobile body{width:412px!important;max-width:412px!important;margin-left:auto!important;margin-right:auto!important}
+html.app-mobile main{width:412px!important;max-width:412px!important;margin-left:auto!important;margin-right:auto!important;padding:14px 12px 36px!important;box-sizing:border-box!important}
+html.app-mobile .topbar{width:412px!important;max-width:412px!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important}
+html.app-mobile .poster-footer{width:392px!important;max-width:392px!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important}
+html.app-mobile .menu-row{grid-template-columns:minmax(0,1fr) minmax(8px,auto) 88px 34px!important;column-gap:8px!important}
+html.app-mobile .menu-dots{min-width:8px!important}
+html.app-mobile .menu-name{font-size:.95rem!important;white-space:normal!important;letter-spacing:.01em!important}
+html.app-mobile .cat-solo-meals .menu-name{font-size:.88rem!important}
+html.app-mobile .cat-add-ons .menu-name,html.app-mobile .cat-drinks .menu-name,html.app-mobile .cat-cold-desserts .menu-name{font-size:.95rem!important}
+html.app-mobile .menu-price{font-size:1.02rem!important;width:88px!important;text-align:right!important}
+html.app-mobile .cat-popup-rows .menu-row{grid-template-columns:minmax(0,1fr) minmax(8px,auto) 88px 34px!important}
+html.app-mobile .chips{display:flex!important;flex-wrap:wrap!important;justify-content:center!important}
+html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{width:392px!important;max-width:392px!important}
+html.app-mobile .detail-modal,html.app-mobile .modal{width:388px!important;max-width:388px!important}
+html.app-mobile .drawer{width:388px!important;max-width:388px!important}
