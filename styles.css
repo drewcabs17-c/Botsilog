@@ -870,14 +870,15 @@ body::before{opacity:.09}
    home-screen app / APK (?app=1). Every rule below is scoped to it,
    so the normal browser website keeps its desktop/mobile auto-adjust
    (poster layout, equal columns, bottoms tupong) exactly as before.
-   In the app: one centered phone-width column at ANY screen width,
+   In the app: one full-width column fitting the screen exactly like
+   mobile browser view at ANY screen width (no width cap / shrink),
    single-column menu in poster order, mobile topbar/hero/search/
    chips/prices/popups/footer. ---- */
-html.app-mobile main{max-width:480px!important;margin-left:auto!important;
-  margin-right:auto!important;padding:14px 12px 36px!important;width:100%}
+html.app-mobile main{max-width:none!important;margin-left:0!important;
+  margin-right:0!important;padding:18px clamp(10px,2.5vw,22px) 40px!important;width:100%!important}
 html.app-mobile .topbar{flex-direction:row!important;flex-wrap:nowrap!important;
   justify-content:space-between!important;gap:6px!important;padding:6px 8px!important;
-  max-width:480px;margin:0 auto;width:100%}
+  max-width:none!important;margin:0!important;width:100%!important}
 html.app-mobile .brand{gap:6px!important;flex:none}
 html.app-mobile .brand img{width:30px!important;height:30px!important}
 html.app-mobile .brand strong{font-size:.95rem!important}
@@ -936,7 +937,7 @@ html.app-mobile .menu-dots{min-width:10px}
 html.app-mobile .overlay.center:not([hidden]),
 html.app-mobile #checkoutOverlay:not([hidden]){padding:10px!important}
 html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{
-  width:min(480px,96vw)!important;height:auto!important;max-height:92dvh!important;
+  width:min(560px,96vw)!important;height:auto!important;max-height:92dvh!important;
   padding:26px 16px 16px!important;margin:auto}
 html.app-mobile .cat-modal--wide .cat-popup-rows,
 html.app-mobile .cat-popup-rows{display:block!important}
@@ -945,9 +946,9 @@ html.app-mobile .cat-popup-rows .menu-row{
   column-gap:9px!important;padding:10px 2px!important}
 html.app-mobile .cat-popup-rows .menu-price{font-size:1rem!important}
 html.app-mobile .detail-modal,html.app-mobile .modal{
-  width:min(480px,94vw)!important;height:auto!important;max-height:92dvh!important;margin:auto}
+  width:min(560px,94vw)!important;height:auto!important;max-height:92dvh!important;margin:auto}
 html.app-mobile .drawer{width:min(420px,94vw)!important}
 html.app-mobile .poster-footer{flex-direction:column!important;text-align:center!important;
-  gap:8px!important;width:min(480px,calc(100% - 20px))!important;margin:12px auto 18px!important}
+  gap:8px!important;width:calc(100% - 20px)!important;max-width:none!important;margin:12px auto 18px!important}
 html.app-mobile .stats{grid-template-columns:1fr 1fr!important}
 html.app-mobile .form-grid,html.app-mobile .pay-form{grid-template-columns:1fr!important}
