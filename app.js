@@ -1037,7 +1037,18 @@
     deferredInstall.userChoice.then(function () { deferredInstall = null; $('installBtn').hidden = true; });
   });
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache is optional */ });
+    // Force-update: when a new service worker takes control, reload once
+    // (guarded) so open tabs/apps cannot stay on an old cached layout.
+    var swReloaded = false;
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '12'; } catch (e) {}
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (swReloaded) return;
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '12'); } catch (e) {}
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      if (reg && reg.update) reg.update();
+    }).catch(function () { /* offline cache is optional */ });
   }
 
   renderChips();
