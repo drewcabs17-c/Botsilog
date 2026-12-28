@@ -817,3 +817,35 @@ body::before{opacity:.09}
   .menu-board:not(.menu-board--partial) .cat-drinks{grid-column:3/5!important}
   .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-column:5/7!important}
 }
+
+/* ---- Round 9 (Drew): every price aligned in mobile view.
+   Cause: the 76px mobile price track was too narrow once Android font
+   scaling enlarges the price text, so wide prices (₱199.00/₱179.00)
+   overflowed and their right edge/decimal shifted vs ₱19.00/₱25.00.
+   Fix: one fixed wide price track + one fixed price font-size for ALL
+   rows (variant rows indent only the name), tabular numerals, nowrap,
+   exact same right edge for price and + in every box and the popup. */
+.menu-price{font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;
+  text-align:right;justify-self:stretch;padding-right:0}
+.menu-add{justify-self:end}
+@media (max-width:899px){
+  .menu-row{grid-template-columns:minmax(0,auto) minmax(10px,1fr) 88px 28px;
+    column-gap:8px;width:100%}
+  .menu-price{font-size:.95rem;line-height:1.25}
+  .menu-dots{min-width:10px}
+  .cat-popup-rows .menu-row{
+    grid-template-columns:minmax(0,auto) minmax(10px,1fr) 92px 30px;column-gap:9px}
+  .cat-popup-rows .menu-price{font-size:1rem}
+}
+@media (max-width:640px){
+  /* Same box/row side padding in every category so price and + right
+     edges land on the exact same x in all boxes. Variant rows keep
+     their name indent only; padding-right stays identical. */
+  .cat-box{padding-left:16px;padding-right:16px}
+  .menu-row{padding-left:4px;padding-right:4px}
+  .menu-row--variant{padding-left:24px;padding-right:4px}
+  .menu-name{font-size:.9rem}
+  .cat-solo-meals .menu-name{font-size:.85rem}
+  .cat-add-ons .menu-name,.cat-drinks .menu-name,
+  .cat-cold-desserts .menu-name{font-size:.9rem}
+}
