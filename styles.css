@@ -723,3 +723,64 @@ body::before{opacity:.09}
 }
 /* Item detail + checkout popups: auto height, centered the same way */
 .detail-modal,.modal{height:auto;max-height:min(92dvh,920px);margin:auto}
+
+/* ---- Round 7 (Drew): Add-ons + Cold Desserts as wide as Sides, Drinks
+   as wide as Solo Meals, column bottoms aligned ("tupong ang
+   pinaka-ubos"), no vacant space on the right/bottom ---- */
+/* Stretched last-in-column box: rows spread evenly through the extra
+   height instead of leaving a blank hole at the bottom. */
+.cat-box--fill{display:flex;flex-direction:column}
+.cat-box--fill .cat-rows{flex:1 1 auto;display:flex;flex-direction:column;
+  justify-content:space-evenly}
+.cat-silog-meals.cat-box--fill .cat-rows{display:grid;align-content:space-evenly}
+/* Desktop-site / tablet two equal columns under full-width Silog:
+   left = Solo Meals + Drinks, right = Sides + Add-ons + Cold Desserts.
+   Every box is exactly half width, so Drinks matches Solo and
+   Add-ons/Cold Desserts match Sides. */
+@media (min-width:900px) and (max-width:1099px){
+  .menu-board:not(.menu-board--partial) .cat-solo-meals,
+  .menu-board:not(.menu-board--partial) .cat-drinks{grid-column:1/4}
+  .menu-board:not(.menu-board--partial) .cat-sides,
+  .menu-board:not(.menu-board--partial) .cat-add-ons,
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-column:4/7}
+  /* Half-width boxes (~460px at 980px) fit names on one line again:
+     restore normal name size + price track for the bottom boxes. */
+  .cat-add-ons,.cat-drinks,.cat-cold-desserts{padding-left:22px;padding-right:22px}
+  .cat-add-ons .menu-name,.cat-drinks .menu-name,.cat-cold-desserts .menu-name{
+    font-size:clamp(.88rem,1.35vw,1rem);letter-spacing:.015em}
+  .cat-add-ons .menu-row,.cat-drinks .menu-row,.cat-cold-desserts .menu-row{
+    grid-template-columns:minmax(0,auto) minmax(14px,1fr) 84px 28px;column-gap:9px}
+  /* Filtered/search views: pack half-width boxes densely, no vacant column */
+  .menu-board--partial .cat-box{grid-column:span 3}
+  .menu-board--partial .cat-silog-meals{grid-column:1/-1}
+  .menu-board--partial .cat-box.cat-solo{grid-column:1/-1}
+}
+@media (min-width:641px) and (max-width:899px){
+  .menu-board:not(.menu-board--partial) .cat-solo-meals,
+  .menu-board:not(.menu-board--partial) .cat-drinks{grid-column:1/2}
+  .menu-board:not(.menu-board--partial) .cat-sides,
+  .menu-board:not(.menu-board--partial) .cat-add-ons,
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-column:2/3}
+  /* Cold Desserts is half width now (same as Sides), rows single column */
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts .cat-rows{
+    display:flex;flex-direction:column}
+  .cat-add-ons .menu-name,.cat-drinks .menu-name,.cat-cold-desserts .menu-name{
+    font-size:.86rem}
+  .menu-board--partial .cat-box{grid-column:span 1}
+  .menu-board--partial .cat-silog-meals{grid-column:1/-1}
+  .menu-board--partial .cat-box.cat-solo{grid-column:1/-1}
+}
+/* Wide poster layout: explicit placement so the bottom thirds
+   Add-ons | Drinks | Cold Desserts start on one row under Silog/Sides
+   and JS stretches them (and Silog vs Solo+Sides) to aligned bottoms. */
+@media (min-width:1100px){
+  .menu-board:not(.menu-board--partial) .cat-silog-meals{grid-column:1/5}
+  .menu-board:not(.menu-board--partial) .cat-solo-meals,
+  .menu-board:not(.menu-board--partial) .cat-sides{grid-column:5/7}
+  .menu-board:not(.menu-board--partial) .cat-add-ons{grid-column:1/3}
+  .menu-board:not(.menu-board--partial) .cat-drinks{grid-column:3/5}
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-column:5/7}
+  .menu-board--partial .cat-box{grid-column:span 2}
+  .menu-board--partial .cat-silog-meals{grid-column:span 4}
+  .menu-board--partial .cat-box.cat-solo{grid-column:1/-1}
+}

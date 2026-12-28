@@ -230,19 +230,72 @@
   // Masonry packing: measure each category box and give it a grid row
   // span (8px row unit, vertical gap folded in) so boxes auto-fit the
   // page with no vacant space beside short boxes. Mobile stacks normally.
+  // Round 7 (Drew): Drinks is as wide as Solo Meals (left column),
+  // Add-ons + Cold Desserts as wide as Sides (right column), and the
+  // two columns' bottoms align ("tupong ang pinaka-ubos"): the last box
+  // of the shorter column stretches, its rows spread evenly inside.
   function layoutBoard() {
     var board = $('menuGrid');
     if (!board) return;
-    var boxes = board.querySelectorAll('.cat-box');
+    var boxes = Array.prototype.slice.call(board.querySelectorAll('.cat-box'));
+    // Reset any previous stretch before measuring natural heights.
+    boxes.forEach(function (b) {
+      b.classList.remove('cat-box--fill');
+      b.style.height = '';
+    });
     if (window.innerWidth <= 640) {
-      Array.prototype.forEach.call(boxes, function (b) { b.style.gridRowEnd = ''; });
+      boxes.forEach(function (b) { b.style.gridRowEnd = ''; });
       return;
     }
     var gap = window.innerWidth >= 900 ? 44 : 40;
-    Array.prototype.forEach.call(boxes, function (b) {
+    var spans = {};
+    boxes.forEach(function (b) {
       var span = Math.max(1, Math.ceil((b.offsetHeight + gap) / 8));
+      spans[b.className.match(/cat-[a-z-]+/g).filter(function (c) {
+        return c !== 'cat-box' && c !== 'cat-solo';
+      })[0]] = { box: b, span: span };
       b.style.gridRowEnd = 'span ' + span;
     });
+    // Bottom alignment only for the full menu; filtered/search views
+    // keep plain packing so nothing stretches absurdly.
+    var full = ['cat-silog-meals', 'cat-solo-meals', 'cat-sides',
+      'cat-add-ons', 'cat-drinks', 'cat-cold-desserts']
+      .every(function (c) { return spans[c]; });
+    if (!full) return;
+    function stretch(entry, extraRows) {
+      if (!entry || extraRows <= 0) return;
+      entry.span += extraRows;
+      entry.box.style.gridRowEnd = 'span ' + entry.span;
+      entry.box.style.height = (entry.span * 8 - gap) + 'px';
+      entry.box.classList.add('cat-box--fill');
+    }
+    if (window.innerWidth >= 1100) {
+      // Poster: Silog (left, span 4) vs Solo+Sides (right, span 2) —
+      // stretch the shorter side so both bottoms tupong, then the
+      // bottom thirds Add-ons/Drinks/Cold Desserts to one height.
+      var rightSpan = spans['cat-solo-meals'].span + spans['cat-sides'].span;
+      var diff = rightSpan - spans['cat-silog-meals'].span;
+      var cap = 32; // max 256px of distributed stretch
+      if (diff > 0) stretch(spans['cat-silog-meals'], Math.min(diff, cap));
+      else if (diff < 0) stretch(spans['cat-sides'], Math.min(-diff, cap));
+      var thirds = [spans['cat-add-ons'], spans['cat-drinks'],
+        spans['cat-cold-desserts']];
+      var maxThird = Math.max.apply(null, thirds.map(function (t) { return t.span; }));
+      thirds.forEach(function (t) { stretch(t, maxThird - t.span); });
+    } else {
+      // Two equal columns under full-width Silog: left Solo+Drinks,
+      // right Sides+Add-ons+Cold Desserts. Stretch the last box of
+      // the shorter column so the bottoms align.
+      var leftSpan = spans['cat-solo-meals'].span + spans['cat-drinks'].span;
+      var rightColSpan = spans['cat-sides'].span + spans['cat-add-ons'].span +
+        spans['cat-cold-desserts'].span;
+      var colDiff = rightColSpan - leftSpan;
+      var colCap = 25; // max 200px of distributed stretch
+      if (colDiff > 0) stretch(spans['cat-drinks'], Math.min(colDiff, colCap));
+      else if (colDiff < 0) {
+        stretch(spans['cat-cold-desserts'], Math.min(-colDiff, colCap));
+      }
+    }
   }
   var layoutTimer = null;
   if (typeof window !== 'undefined' && window.addEventListener) {
@@ -277,6 +330,9 @@
         (c === 'Silog Meals' ? '<p class="cat-note">(Served with Garlic Rice and Fried Egg)</p>' : '') +
         '<div class="cat-rows">' + (function () { var r = menuRowsHtml(items, idx, false); idx = r.nextIdx; return r.html; })() + '</div></section>';
     }).join('');
+    // Full menu gets the fixed two-column/poster placement; filtered or
+    // searched views pack densely so no column is left vacant.
+    $('menuGrid').classList.toggle('menu-board--partial', cats.length < 6);
     bindMenuRows($('menuGrid'));
     Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-cat-open]'), function (b) {
       b.addEventListener('click', function () { openCategory(b.getAttribute('data-cat-open')); });
