@@ -864,3 +864,90 @@ body::before{opacity:.09}
 @media (prefers-reduced-motion: reduce){
     .install-btn:hover{transform:none}
 }
+
+/* ---- Round 12 (Drew): lock the APP to mobile mode only.
+   html.app-mobile is set before paint for the installed PWA / iOS
+   home-screen app / APK (?app=1). Every rule below is scoped to it,
+   so the normal browser website keeps its desktop/mobile auto-adjust
+   (poster layout, equal columns, bottoms tupong) exactly as before.
+   In the app: one centered phone-width column at ANY screen width,
+   single-column menu in poster order, mobile topbar/hero/search/
+   chips/prices/popups/footer. ---- */
+html.app-mobile main{max-width:480px!important;margin-left:auto!important;
+  margin-right:auto!important;padding:14px 12px 36px!important;width:100%}
+html.app-mobile .topbar{flex-direction:row!important;flex-wrap:nowrap!important;
+  justify-content:space-between!important;gap:6px!important;padding:6px 8px!important;
+  max-width:480px;margin:0 auto;width:100%}
+html.app-mobile .brand{gap:6px!important;flex:none}
+html.app-mobile .brand img{width:30px!important;height:30px!important}
+html.app-mobile .brand strong{font-size:.95rem!important}
+html.app-mobile .brand small{display:none!important}
+html.app-mobile .topbar nav{flex-wrap:nowrap!important;gap:5px!important}
+html.app-mobile .nav-full{display:none!important}
+html.app-mobile .nav-short{display:inline!important}
+html.app-mobile .navbtn{padding:7px 10px!important;font-size:.92rem!important}
+html.app-mobile .hero{flex-direction:column!important;text-align:center!important;
+  padding:14px 12px 16px!important;gap:6px!important}
+html.app-mobile .hero-logo{width:102px!important;height:102px!important;margin:0 auto}
+html.app-mobile .hero h1{font-size:2rem!important}
+html.app-mobile .tagline{font-size:1.05rem!important}
+html.app-mobile .hero-info{font-size:.92rem!important}
+html.app-mobile .hero>div{padding:7px 14px 11px!important}
+html.app-mobile .hero-actions{justify-content:center!important}
+html.app-mobile .install-btn{display:none!important}
+html.app-mobile #view-shop .shop-tools{justify-content:stretch!important;margin:14px 0 10px!important}
+html.app-mobile #searchInput{flex:1 1 auto!important;max-width:none!important;width:100%!important;
+  padding:11px 14px!important;font-size:1rem!important;border-radius:14px!important;text-align:left!important}
+html.app-mobile .chips{flex-wrap:wrap!important;justify-content:center!important}
+html.app-mobile .menu-board{grid-template-columns:1fr!important;grid-auto-rows:auto!important;
+  grid-auto-flow:row!important;row-gap:38px!important;column-gap:0!important;
+  margin-top:44px!important;margin-bottom:0!important;align-items:start!important}
+html.app-mobile .menu-board .cat-box,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-silog-meals,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-solo-meals,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-sides,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-add-ons,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-drinks,
+html.app-mobile .menu-board:not(.menu-board--partial) .cat-cold-desserts,
+html.app-mobile .menu-board--partial .cat-box,
+html.app-mobile .menu-board--partial .cat-silog-meals,
+html.app-mobile .menu-board--partial .cat-box.cat-solo{
+  grid-column:1/-1!important;grid-row:auto!important;grid-row-end:auto!important;
+  height:auto!important;width:100%}
+html.app-mobile .cat-box{padding:30px 16px 16px!important;border-radius:22px}
+html.app-mobile .cat-box::after{font-size:23px;top:-14px;right:12px}
+html.app-mobile .cat-ribbon span{padding:8px 22px}
+html.app-mobile .cat-silog-meals .cat-ribbon span{padding:7px 34px;font-size:1.55rem}
+html.app-mobile .cat-rows,
+html.app-mobile .cat-silog-meals .cat-rows,
+html.app-mobile .cat-cold-desserts .cat-rows,
+html.app-mobile .cat-box.cat-solo .cat-rows,
+html.app-mobile .cat-box--fill .cat-rows{
+  display:flex!important;flex-direction:column!important;justify-content:flex-start!important}
+html.app-mobile .menu-row{grid-template-columns:minmax(0,auto) minmax(10px,1fr) 88px 28px!important;
+  column-gap:8px!important;width:100%;padding-left:4px!important;padding-right:4px!important}
+html.app-mobile .menu-row--variant{padding-left:24px!important;padding-right:4px!important}
+html.app-mobile .menu-name{font-size:.9rem!important}
+html.app-mobile .cat-solo-meals .menu-name{font-size:.85rem!important}
+html.app-mobile .cat-add-ons .menu-name,html.app-mobile .cat-drinks .menu-name,
+html.app-mobile .cat-cold-desserts .menu-name{font-size:.9rem!important;letter-spacing:.015em!important}
+html.app-mobile .menu-price{font-size:.95rem!important;line-height:1.25}
+html.app-mobile .menu-dots{min-width:10px}
+html.app-mobile .overlay.center:not([hidden]),
+html.app-mobile #checkoutOverlay:not([hidden]){padding:10px!important}
+html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{
+  width:min(480px,96vw)!important;height:auto!important;max-height:92dvh!important;
+  padding:26px 16px 16px!important;margin:auto}
+html.app-mobile .cat-modal--wide .cat-popup-rows,
+html.app-mobile .cat-popup-rows{display:block!important}
+html.app-mobile .cat-popup-rows .menu-row{
+  grid-template-columns:minmax(0,auto) minmax(10px,1fr) 92px 30px!important;
+  column-gap:9px!important;padding:10px 2px!important}
+html.app-mobile .cat-popup-rows .menu-price{font-size:1rem!important}
+html.app-mobile .detail-modal,html.app-mobile .modal{
+  width:min(480px,94vw)!important;height:auto!important;max-height:92dvh!important;margin:auto}
+html.app-mobile .drawer{width:min(420px,94vw)!important}
+html.app-mobile .poster-footer{flex-direction:column!important;text-align:center!important;
+  gap:8px!important;width:min(480px,calc(100% - 20px))!important;margin:12px auto 18px!important}
+html.app-mobile .stats{grid-template-columns:1fr 1fr!important}
+html.app-mobile .form-grid,html.app-mobile .pay-form{grid-template-columns:1fr!important}

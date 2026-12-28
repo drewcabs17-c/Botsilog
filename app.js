@@ -7,6 +7,26 @@
   var CATEGORIES = ['All', 'Silog Meals', 'Solo Meals', 'Sides', 'Add-ons', 'Drinks', 'Cold Desserts'];
   var STATUSES = ['Pending', 'Preparing', 'Ready', 'Completed', 'Cancelled'];
 
+  /* Round 12: app-mobile lock. Installed PWA (standalone), iOS home-screen
+     app, or the APK (?app=1, persisted in sessionStorage) always gets the
+     mobile layout + portrait; the normal browser website is untouched. */
+  var isAppMobile = false;
+  try {
+    isAppMobile = document.documentElement.classList.contains('app-mobile') ||
+      /[?&]app=1(?:&|$)/.test(location.search) ||
+      sessionStorage.getItem('botsilog-app') === '1' ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+    if (isAppMobile) {
+      document.documentElement.classList.add('app-mobile');
+      try { sessionStorage.setItem('botsilog-app', '1'); } catch (e) {}
+      if (window.screen && screen.orientation && screen.orientation.lock) {
+        var lockResult = screen.orientation.lock('portrait');
+        if (lockResult && lockResult.catch) lockResult.catch(function () {});
+      }
+    }
+  } catch (e) { /* older browsers: browser layout rules apply */ }
+
   function formatPeso(cents) {
     return '₱' + (Number(cents || 0) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
@@ -243,7 +263,7 @@
       b.classList.remove('cat-box--fill');
       b.style.height = '';
     });
-    if (window.innerWidth <= 640) {
+    if (isAppMobile || window.innerWidth <= 640) {
       boxes.forEach(function (b) { b.style.gridRowEnd = ''; });
       return;
     }
@@ -1033,8 +1053,7 @@
   var deferredInstall = null;
   var appInstalled = false;
   try {
-    appInstalled = window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
+    appInstalled = isAppMobile;
   } catch (e) { /* older browsers */ }
   var installBtn = $('installBtn');
   function updateInstallBtn() { if (installBtn) installBtn.hidden = appInstalled; }
@@ -1095,10 +1114,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '15'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '16'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '15'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '16'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {

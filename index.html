@@ -8,8 +8,21 @@
 <meta name="theme-color" content="#ea580c">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon.svg">
-<link rel="manifest" href="manifest.webmanifest?v=15">
-<link rel="stylesheet" href="styles.css?v=15">
+<script>
+/* Round 12: lock the installed app / APK to mobile mode only.
+   Browser website keeps desktop/mobile auto-adjust. Runs before CSS
+   paint so the app never flashes the desktop layout. */
+(function(){try{
+  var q=new URLSearchParams(location.search);
+  var isApp=q.get('app')==='1'||sessionStorage.getItem('botsilog-app')==='1'||
+    (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||
+    navigator.standalone===true;
+  if(isApp){document.documentElement.classList.add('app-mobile');
+    try{sessionStorage.setItem('botsilog-app','1');}catch(e){}}
+}catch(e){}})();
+</script>
+<link rel="manifest" href="manifest.webmanifest?v=16">
+<link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
 <header class="topbar">
@@ -239,8 +252,8 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="config.js?v=15"></script>
-<script src="menu-data.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="config.js?v=16"></script>
+<script src="menu-data.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
