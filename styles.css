@@ -952,3 +952,42 @@ html.app-mobile .poster-footer{flex-direction:column!important;text-align:center
   gap:8px!important;width:calc(100% - 20px)!important;max-width:none!important;margin:12px auto 18px!important}
 html.app-mobile .stats{grid-template-columns:1fr 1fr!important}
 html.app-mobile .form-grid,html.app-mobile .pay-form{grid-template-columns:1fr!important}
+
+/* ---- Round 13 (Drew screenshot): EXACT app lock. Fixed px/rem sizes
+   only (no vw/clamp in key rules) so the app looks identical to the
+   screenshot whether the browser is in Mobile view or Desktop view
+   (360 / 412 / 980 / 1280 viewport). Browser website untouched. ---- */
+html.app-mobile{font-size:16px!important}
+html.app-mobile body{font-size:16px!important;width:100%!important;max-width:none!important;margin:0!important}
+html.app-mobile main{width:100%!important;max-width:none!important;margin:0!important;padding:14px 12px 36px!important}
+html.app-mobile .topbar{width:100%!important;max-width:none!important;margin:0!important;padding:8px 10px!important;gap:6px!important}
+html.app-mobile .brand img{width:34px!important;height:34px!important}
+html.app-mobile .brand strong{font-size:1.15rem!important}
+html.app-mobile .topbar nav{gap:6px!important}
+html.app-mobile .navbtn{padding:9px 16px!important;font-size:1rem!important}
+html.app-mobile .hero{padding:18px 14px 20px!important;gap:8px!important}
+html.app-mobile .hero-logo{width:118px!important;height:118px!important}
+html.app-mobile .hero h1{font-size:2.6rem!important;line-height:1.05!important}
+html.app-mobile .tagline{font-size:1.2rem!important}
+html.app-mobile .hero-info{font-size:1rem!important;line-height:1.45!important}
+html.app-mobile .hero>div{padding:12px 16px 16px!important}
+html.app-mobile #view-shop .shop-tools{margin:16px 0 12px!important}
+html.app-mobile #searchInput{padding:14px 18px!important;font-size:1.05rem!important;border-radius:18px!important}
+html.app-mobile .chips{gap:8px!important;margin:6px 0 16px!important}
+html.app-mobile .chip{padding:10px 16px!important;font-size:.98rem!important}
+html.app-mobile .menu-board{row-gap:40px!important;margin-top:46px!important}
+html.app-mobile .cat-box{padding:32px 16px 18px!important}
+html.app-mobile .cat-ribbon span{padding:9px 26px!important;font-size:1.12rem!important}
+html.app-mobile .cat-silog-meals .cat-ribbon span{padding:8px 38px!important;font-size:1.9rem!important}
+html.app-mobile .menu-row{grid-template-columns:minmax(0,auto) minmax(10px,1fr) 92px 34px!important;column-gap:8px!important;padding-top:12px!important;padding-bottom:12px!important}
+html.app-mobile .menu-name{font-size:1rem!important}
+html.app-mobile .cat-solo-meals .menu-name{font-size:.92rem!important}
+html.app-mobile .cat-add-ons .menu-name,html.app-mobile .cat-drinks .menu-name,html.app-mobile .cat-cold-desserts .menu-name{font-size:1rem!important}
+html.app-mobile .menu-price{font-size:1.05rem!important}
+html.app-mobile .menu-add{width:34px!important;height:34px!important;font-size:1.15rem!important}
+html.app-mobile .cat-modal,html.app-mobile .cat-modal--wide{width:calc(100% - 20px)!important;max-width:560px!important;max-height:92dvh!important}
+html.app-mobile .detail-modal,html.app-mobile .modal{width:calc(100% - 24px)!important;max-width:560px!important;max-height:92dvh!important}
+html.app-mobile .drawer{width:calc(100% - 24px)!important;max-width:420px!important}
+html.app-mobile .cat-popup-rows .menu-row{grid-template-columns:minmax(0,auto) minmax(10px,1fr) 92px 34px!important}
+html.app-mobile .cat-popup-rows .menu-price{font-size:1.05rem!important}
+html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!important}

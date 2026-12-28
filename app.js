@@ -19,6 +19,8 @@
       window.navigator.standalone === true;
     if (isAppMobile) {
       document.documentElement.classList.add('app-mobile');
+      var vpMeta = document.querySelector('meta[name="viewport"]');
+      if (vpMeta) vpMeta.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
       try { sessionStorage.setItem('botsilog-app', '1'); } catch (e) {}
       if (window.screen && screen.orientation && screen.orientation.lock) {
         var lockResult = screen.orientation.lock('portrait');
@@ -1114,10 +1116,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '17'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '18'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '17'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '18'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
