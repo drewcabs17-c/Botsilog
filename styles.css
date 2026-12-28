@@ -850,7 +850,7 @@ body::before{opacity:.09}
   .cat-cold-desserts .menu-name{font-size:.9rem}
 }
 
-/* ---- Round 10 (Drew): Download / Install Online Order App ---- */
+/* ---- Round 11 (Drew): Download / Install Online Order App — direct, no instructions ---- */
 .hero-actions{margin-top:14px}
 .install-btn{background:linear-gradient(90deg,#f97316,#ea580c);color:#fff;
   font-size:1.02rem;padding:13px 24px;box-shadow:0 8px 20px rgba(234,88,12,.38);
@@ -858,24 +858,9 @@ body::before{opacity:.09}
 .install-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
 .install-btn:active{transform:scale(.98)}
 .install-btn[hidden]{display:none!important}
-.install-btn.installed{background:#16a34a;box-shadow:none;cursor:default}
-.install-btn-footer{background:#fff7e8;color:#c2410c;border-color:#fff7e8;
-  box-shadow:0 6px 16px rgba(67,20,7,.25)}
-.install-modal{width:min(480px,94vw);height:auto;max-height:min(92dvh,920px);
-  text-align:left;animation:smoothPop .34s cubic-bezier(.22,.61,.36,1) .03s both}
-.install-modal h2{margin:4px 0;font-size:1.35rem}
-.install-intro{line-height:1.55;margin:6px 0 14px}
-.install-step{background:#fff;border:2px solid var(--border);border-radius:16px;
-  padding:12px 16px 6px;margin-bottom:12px}
-.install-step h3{margin:2px 0 8px;font-size:1.02rem}
-.install-step ol{margin:0 0 10px;padding-left:22px;line-height:1.65}
-.install-step.current{border-color:var(--orange);box-shadow:0 6px 18px rgba(234,88,12,.22)}
-.install-note{line-height:1.5;margin:2px 0 14px;word-break:break-word}
 @media (max-width:640px){
   .install-btn{font-size:.96rem;padding:12px 18px}
-  .install-modal{padding:18px 16px}
-}
+  }
 @media (prefers-reduced-motion: reduce){
-  .install-modal{animation:none!important}
-  .install-btn:hover{transform:none}
+    .install-btn:hover{transform:none}
 }

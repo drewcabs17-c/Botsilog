@@ -1027,83 +1027,78 @@
   $('exportPayments').addEventListener('click', exportPayments);
 
   /* ----------------------------------------------------------------- PWA */
-  /* Download / Install Online Order App: button is always visible.
-     Native prompt when Chrome offers it; instructions popup otherwise. */
+  /* Download / Install Online Order App — matik, no instructions popup.
+     Android: direct Botsilog.apk download. iOS: native Share sheet.
+     Desktop: native install prompt. Hidden when already installed. */
   var deferredInstall = null;
   var appInstalled = false;
   try {
     appInstalled = window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true;
   } catch (e) { /* older browsers */ }
-  var installButtons = [$('installBtn'), $('installBtnFooter')].filter(Boolean);
-  function updateInstallButtons() {
-    installButtons.forEach(function (b) {
-      b.hidden = false;
-      if (appInstalled) {
-        b.textContent = '✅ App installed';
-        b.disabled = true;
-        b.classList.add('installed');
-      } else {
-        b.textContent = '📲 Download / Install Online Order App';
-        b.disabled = false;
-        b.classList.remove('installed');
-      }
-    });
+  var installBtn = $('installBtn');
+  function updateInstallBtn() { if (installBtn) installBtn.hidden = appInstalled; }
+  function downloadApk() {
+    toast('Downloading Botsilog app… 📲', 4000);
+    fetch('botsilog-apk.js', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
+      .then(function (txt) {
+        var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'Botsilog.apk';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      })
+      .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
   }
-  function openInstallHelp() {
-    var ua = navigator.userAgent || '';
-    var stepId = /iPhone|iPad|iPod/i.test(ua) ? 'installStepIos'
-      : /Android/i.test(ua) ? 'installStepAndroid' : 'installStepDesktop';
-    ['installStepAndroid', 'installStepIos', 'installStepDesktop'].forEach(function (id) {
-      var el = $(id);
-      if (el) el.classList.toggle('current', id === stepId);
-    });
-    $('installOverlay').hidden = false;
-  }
-  function closeInstallHelp() { $('installOverlay').hidden = true; }
   function onInstallClick() {
     if (appInstalled) return;
+    var ua = navigator.userAgent || '';
+    var isIos = /iPhone|iPad|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIos) {
+      if (navigator.share) {
+        navigator.share({ title: 'Botsilog — Online Order App', url: location.href })
+          .catch(function () { /* cancelled: do nothing */ });
+      }
+      return;
+    }
+    if (/Android/i.test(ua)) { downloadApk(); return; }
     if (deferredInstall) {
       var promptEvent = deferredInstall;
       deferredInstall = null;
       promptEvent.prompt();
       promptEvent.userChoice.then(function (choice) {
         if (choice && choice.outcome === 'accepted') {
-          appInstalled = true; updateInstallButtons();
-        } else {
-          toast('Okay ra — pwede ra i-install unya 📲');
+          appInstalled = true; updateInstallBtn();
         }
-      }).catch(function () { openInstallHelp(); });
+      }).catch(function () { toast('Open in Chrome to install 📲'); });
     } else {
-      openInstallHelp();
+      toast('Open in Chrome to install 📲');
     }
   }
-  installButtons.forEach(function (b) { b.addEventListener('click', onInstallClick); });
-  $('installClose').addEventListener('click', closeInstallHelp);
-  $('installDoneBtn').addEventListener('click', closeInstallHelp);
-  $('installOverlay').addEventListener('click', function (ev) {
-    if (ev.target === this) closeInstallHelp();
-  });
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && !$('installOverlay').hidden) closeInstallHelp();
-  });
+  if (installBtn) installBtn.addEventListener('click', onInstallClick);
   window.addEventListener('beforeinstallprompt', function (ev) {
-    ev.preventDefault(); deferredInstall = ev; updateInstallButtons();
+    ev.preventDefault(); deferredInstall = ev;
   });
   window.addEventListener('appinstalled', function () {
-    appInstalled = true; deferredInstall = null;
-    updateInstallButtons(); closeInstallHelp();
+    appInstalled = true; deferredInstall = null; updateInstallBtn();
     toast('Salamat! Na-install na ang Botsilog app 🎉', 4500);
   });
-  updateInstallButtons();
+  updateInstallBtn();
   if ('serviceWorker' in navigator) {
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '14'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '15'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '14'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '15'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
