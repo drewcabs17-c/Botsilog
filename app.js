@@ -1027,23 +1027,83 @@
   $('exportPayments').addEventListener('click', exportPayments);
 
   /* ----------------------------------------------------------------- PWA */
+  /* Download / Install Online Order App: button is always visible.
+     Native prompt when Chrome offers it; instructions popup otherwise. */
   var deferredInstall = null;
+  var appInstalled = false;
+  try {
+    appInstalled = window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+  } catch (e) { /* older browsers */ }
+  var installButtons = [$('installBtn'), $('installBtnFooter')].filter(Boolean);
+  function updateInstallButtons() {
+    installButtons.forEach(function (b) {
+      b.hidden = false;
+      if (appInstalled) {
+        b.textContent = '✅ App installed';
+        b.disabled = true;
+        b.classList.add('installed');
+      } else {
+        b.textContent = '📲 Download / Install Online Order App';
+        b.disabled = false;
+        b.classList.remove('installed');
+      }
+    });
+  }
+  function openInstallHelp() {
+    var ua = navigator.userAgent || '';
+    var stepId = /iPhone|iPad|iPod/i.test(ua) ? 'installStepIos'
+      : /Android/i.test(ua) ? 'installStepAndroid' : 'installStepDesktop';
+    ['installStepAndroid', 'installStepIos', 'installStepDesktop'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.classList.toggle('current', id === stepId);
+    });
+    $('installOverlay').hidden = false;
+  }
+  function closeInstallHelp() { $('installOverlay').hidden = true; }
+  function onInstallClick() {
+    if (appInstalled) return;
+    if (deferredInstall) {
+      var promptEvent = deferredInstall;
+      deferredInstall = null;
+      promptEvent.prompt();
+      promptEvent.userChoice.then(function (choice) {
+        if (choice && choice.outcome === 'accepted') {
+          appInstalled = true; updateInstallButtons();
+        } else {
+          toast('Okay ra — pwede ra i-install unya 📲');
+        }
+      }).catch(function () { openInstallHelp(); });
+    } else {
+      openInstallHelp();
+    }
+  }
+  installButtons.forEach(function (b) { b.addEventListener('click', onInstallClick); });
+  $('installClose').addEventListener('click', closeInstallHelp);
+  $('installDoneBtn').addEventListener('click', closeInstallHelp);
+  $('installOverlay').addEventListener('click', function (ev) {
+    if (ev.target === this) closeInstallHelp();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !$('installOverlay').hidden) closeInstallHelp();
+  });
   window.addEventListener('beforeinstallprompt', function (ev) {
-    ev.preventDefault(); deferredInstall = ev; $('installBtn').hidden = false;
+    ev.preventDefault(); deferredInstall = ev; updateInstallButtons();
   });
-  $('installBtn').addEventListener('click', function () {
-    if (!deferredInstall) return;
-    deferredInstall.prompt();
-    deferredInstall.userChoice.then(function () { deferredInstall = null; $('installBtn').hidden = true; });
+  window.addEventListener('appinstalled', function () {
+    appInstalled = true; deferredInstall = null;
+    updateInstallButtons(); closeInstallHelp();
+    toast('Salamat! Na-install na ang Botsilog app 🎉', 4500);
   });
+  updateInstallButtons();
   if ('serviceWorker' in navigator) {
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '12'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '14'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '12'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '14'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
