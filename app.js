@@ -211,6 +211,13 @@
     $('catPopupNote').hidden = cat !== 'Silog Meals';
     $('catPopupRows').innerHTML = menuRowsHtml(items, 0, true).html;
     bindMenuRows($('catPopupRows'));
+    // Popup auto-sizes to the list: only large categories (Silog Meals)
+    // go wide with two columns; small ones stay narrow, single column.
+    var modal = $('catOverlay').querySelector('.cat-modal');
+    if (modal) {
+      modal.classList.toggle('cat-modal--wide', items.length > 6);
+      modal.setAttribute('data-count', items.length);
+    }
     $('catOverlay').hidden = false;
     document.body.style.overflow = 'hidden';
     var box = $('catOverlay').querySelector('.cat-modal');
@@ -219,6 +226,31 @@
   function closeCategory() {
     $('catOverlay').hidden = true;
     if ($('detailOverlay').hidden) document.body.style.overflow = '';
+  }
+  // Masonry packing: measure each category box and give it a grid row
+  // span (8px row unit, vertical gap folded in) so boxes auto-fit the
+  // page with no vacant space beside short boxes. Mobile stacks normally.
+  function layoutBoard() {
+    var board = $('menuGrid');
+    if (!board) return;
+    var boxes = board.querySelectorAll('.cat-box');
+    if (window.innerWidth <= 640) {
+      Array.prototype.forEach.call(boxes, function (b) { b.style.gridRowEnd = ''; });
+      return;
+    }
+    var gap = window.innerWidth >= 900 ? 44 : 40;
+    Array.prototype.forEach.call(boxes, function (b) {
+      var span = Math.max(1, Math.ceil((b.offsetHeight + gap) / 8));
+      b.style.gridRowEnd = 'span ' + span;
+    });
+  }
+  var layoutTimer = null;
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', function () {
+      clearTimeout(layoutTimer);
+      layoutTimer = setTimeout(layoutBoard, 120);
+    });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutBoard);
   }
   function renderMenu() {
     var q = state.search.trim().toLowerCase();
@@ -250,6 +282,8 @@
       b.addEventListener('click', function () { openCategory(b.getAttribute('data-cat-open')); });
     });
     observeReveals();
+    layoutBoard();
+    if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(layoutBoard);
     renderCartBadge();
   }
   function cartQtyForProduct(id) {

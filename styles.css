@@ -634,3 +634,92 @@ main{max-width:1180px;padding:18px clamp(10px,2.5vw,22px) 40px}
   .menu-price{width:5.3em}
   .cat-add-ons .menu-name,.cat-drinks .menu-name,.cat-cold-desserts .menu-name{font-size:.86rem}
 }
+
+/* ---- Round 6: auto-size centered popups, ribbon clearance, smaller desktop
+   search, footer pinned to page bottom, packed auto-fit boxes (no vacant
+   space), + button never overlaps the price ---- */
+/* 4) Bottom header/footer stays at the very bottom, even on short pages
+   (Track / Staff / checkout): page is a flex column, main grows. */
+body{display:flex;flex-direction:column;min-height:100dvh}
+.topbar{flex:none}
+main{flex:1 0 auto;width:100%}
+.poster-footer{flex:none;width:min(1136px,calc(100% - 24px));margin:16px auto 22px}
+body::before{opacity:.09}
+@media (max-width:640px){
+  .poster-footer{width:calc(100% - 20px);margin:12px auto 18px}
+}
+/* 3) Search box smaller + centered in desktop mode; full width on mobile */
+@media (min-width:761px){
+  #view-shop .shop-tools{justify-content:center;margin:16px 0 10px}
+  #searchInput{flex:0 1 560px;max-width:560px;padding:9px 16px;font-size:.95rem;
+    border-radius:999px;text-align:center}
+}
+#categoryChips{margin-bottom:0}
+/* 2) Silog box never touches the chips/menu bar: board top margin clears
+   the ribbon that overlaps the box top (~24px) with room to spare */
+.menu-board{margin-top:48px}
+@media (max-width:640px){
+  .menu-board{margin-top:44px}
+}
+/* 5) All menu boxes auto-fit the page, no vacant space: masonry packing.
+   app.js measures each box and sets its grid row span (8px row unit,
+   vertical gap folded into the span for ribbon clearance), so short
+   boxes (Sides) no longer leave a blank hole beside tall ones (Solo). */
+@media (min-width:641px){
+  .menu-board{grid-auto-rows:8px;row-gap:0;grid-auto-flow:dense;align-items:start;
+    margin-bottom:-28px}
+  .cat-box{align-self:start}
+}
+@media (max-width:640px){
+  .menu-board{grid-auto-rows:auto;row-gap:38px}
+  .cat-box{grid-row-end:auto!important}
+}
+/* Bottom boxes at desktop-site width: tighter price column + smaller names
+   so BOTTLED WATER / UBE HALO HALO stay on one line, CHEESY CRINKLE FRIES
+   wraps at most twice */
+@media (min-width:900px) and (max-width:1099px){
+  .cat-add-ons,.cat-drinks,.cat-cold-desserts{padding-left:18px;padding-right:18px}
+  .cat-add-ons .menu-name,.cat-drinks .menu-name,.cat-cold-desserts .menu-name{
+    font-size:.84rem;letter-spacing:0}
+  .cat-add-ons .menu-row,.cat-drinks .menu-row,.cat-cold-desserts .menu-row{
+    grid-template-columns:minmax(0,auto) minmax(12px,1fr) 76px 28px;column-gap:7px}
+}
+/* 6) + button aligned with space: price column is a fixed px track and the
+   price itself has no em width (its larger font made width:5.7em overflow
+   the track and slide under the + button). Gap keeps them apart. */
+.menu-row{grid-template-columns:minmax(0,auto) minmax(14px,1fr) 84px 28px;column-gap:9px}
+.menu-price{width:auto;white-space:nowrap;text-align:right;padding-right:2px}
+.menu-add{align-self:end;margin-bottom:1px;justify-self:center}
+@media (max-width:640px){
+  .menu-row{grid-template-columns:minmax(0,auto) minmax(12px,1fr) 76px 28px;column-gap:7px}
+}
+/* 1) Category popup auto-adjusts to how many items are inside and sits in
+   the center, mobile + desktop: height fits content (scrolls inside only
+   when a long list like Silog Meals needs it), small categories get a
+   narrower single-column box, only large ones go wide + two columns. */
+.overlay.center:not([hidden]),#checkoutOverlay:not([hidden]){
+  display:flex;align-items:center;justify-content:center;padding:16px}
+.cat-modal{height:auto;max-height:min(92dvh,920px);width:min(560px,94vw);
+  margin:auto;overflow:auto;padding:30px 24px 20px}
+.cat-modal--wide{width:min(880px,94vw)}
+.cat-modal-head{justify-content:center;margin-bottom:4px}
+.cat-ribbon-static{position:static;transform:none}
+.cat-popup-rows{display:block;margin-top:2px}
+.cat-popup-rows .menu-row{grid-template-columns:minmax(0,auto) minmax(16px,1fr) 88px 30px;
+  column-gap:12px;padding:11px 6px}
+.cat-popup-rows .menu-add{width:30px;height:30px}
+.cat-popup-rows .menu-price{font-size:clamp(1rem,2.6vw,1.1rem)}
+@media (min-width:760px){
+  .cat-modal--wide .cat-popup-rows{display:grid;grid-template-columns:1fr 1fr;
+    column-gap:34px;align-content:start}
+  .cat-modal:not(.cat-modal--wide) .cat-popup-rows{display:block}
+}
+@media (max-width:640px){
+  .overlay.center:not([hidden]),#checkoutOverlay:not([hidden]){padding:10px}
+  .cat-modal{width:min(560px,96vw);height:auto;max-height:92dvh;padding:26px 16px 16px}
+  .cat-modal--wide{width:96vw}
+  .cat-popup-rows .menu-row{grid-template-columns:minmax(0,auto) minmax(12px,1fr) 80px 30px;
+    column-gap:9px;padding:10px 2px}
+}
+/* Item detail + checkout popups: auto height, centered the same way */
+.detail-modal,.modal{height:auto;max-height:min(92dvh,920px);margin:auto}
