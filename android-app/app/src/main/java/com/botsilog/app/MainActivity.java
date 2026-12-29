@@ -7,7 +7,9 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.content.SharedPreferences;
@@ -143,6 +145,14 @@ public class MainActivity extends Activity {
     View adminIndicator; FrameLayout adminTabsBox; LinearLayout adminTabsRow;
     LinearLayout refreshBox; TextView refreshIcon, refreshLabel; boolean refreshSpinning=false;
     boolean soundOn=true;
+    int pendingCount=0; // Pending orders, shown as red badge on Staff tab
+    TextView staffBadge;
+    final BroadcastReceiver newOrderPing=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            fetchPendingCount(); // FCM arrived while app open: refresh badge
+            if("admin".equals(screen)&&accessToken!=null) loadAdmin(false);
+        }
+    };
     MediaPlayer chimePlayer;
     static final String[] ADMIN_TABS={"Orders","Products","Customers","Stats"};
     static final String[] ADMIN_ICONS={"🧾","🍳","👥","📊"};
@@ -163,7 +173,13 @@ public class MainActivity extends Activity {
         accessToken = getSharedPreferences("botsilog",MODE_PRIVATE).getString("access_token",null);
         soundOn = getSharedPreferences("botsilog",MODE_PRIVATE).getBoolean("sound_on",true);
         ensureNotificationChannels();
+        try{
+            IntentFilter f=new IntentFilter("com.botsilog.app.NEW_ORDER");
+            if(Build.VERSION.SDK_INT>=33) registerReceiver(newOrderPing,f,Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(newOrderPing,f);
+        }catch(Exception ignored){}
         showShop(); loadProducts();
+        fetchPendingCount(); // badge on open when Staff token is saved
         if(getIntent()!=null&&getIntent().getBooleanExtra("open_staff",false)) showStaff();
     }
     @Override protected void onNewIntent(Intent intent){
@@ -175,7 +191,12 @@ public class MainActivity extends Activity {
         else if("checkout".equals(screen)) showCart();
         else showShop(true);
     }
+    @Override protected void onResume(){
+        super.onResume();
+        fetchPendingCount(); // e.g. returning from a tapped notification
+    }
     @Override protected void onDestroy(){
+        try{ unregisterReceiver(newOrderPing); }catch(Exception ignored){}
         ui.removeCallbacks(pollRunnable);
         if(chimePlayer!=null){ try{chimePlayer.release();}catch(Exception ignored){} chimePlayer=null; }
         super.onDestroy();
@@ -244,10 +265,14 @@ public class MainActivity extends Activity {
             AudioAttributes attrs=new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-            NotificationChannel ch=new NotificationChannel("new_orders_marimba",
+            // Fresh channel id (v4.2): old channel settings may be stuck
+            // silent on Drew's OPPO/ColorOS and channel sound is immutable,
+            // so a new id + OGG sound is the reliable fix.
+            try{ nm.deleteNotificationChannel("new_orders_marimba"); }catch(Exception ignored){}
+            NotificationChannel ch=new NotificationChannel("new_orders_marimba_v2",
                 "New orders",NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Botsilog new-order alerts (Happy Marimba Pop)");
-            ch.setSound(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.happy_marimba_pop),attrs);
+            ch.setSound(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.happy_marimba_pop_ogg),attrs);
             ch.enableVibration(true); ch.setVibrationPattern(new long[]{0,150,80,150});
             nm.createNotificationChannel(ch);
             NotificationChannel silent=new NotificationChannel("new_orders_silent",
@@ -276,7 +301,7 @@ public class MainActivity extends Activity {
             String text=o.optString("order_number")+" — "+o.optString("customer_name")+
                 " · "+peso(o.optLong("total_cents"))+(count>1?" (+"+(count-1)+" more)":"");
             Notification.Builder b=Build.VERSION.SDK_INT>=26
-                ? new Notification.Builder(this,soundOn?"new_orders_marimba":"new_orders_silent")
+                ? new Notification.Builder(this,soundOn?"new_orders_marimba_v2":"new_orders_silent")
                 : new Notification.Builder(this);
             b.setSmallIcon(R.drawable.botsilog_logo)
              .setContentTitle("Botsilog — new order! 🍳")
@@ -284,10 +309,12 @@ public class MainActivity extends Activity {
              .setStyle(new Notification.BigTextStyle().bigText(text))
              .setContentIntent(pi).setAutoCancel(true)
              .setCategory(Notification.CATEGORY_MESSAGE)
-             .setVisibility(Notification.VISIBILITY_PUBLIC);
+             .setVisibility(Notification.VISIBILITY_PUBLIC)
+             .setNumber(Math.max(count,pendingCount));
+            if(Build.VERSION.SDK_INT>=26) b.setBadgeIconType(Notification.BADGE_ICON_SMALL);
             if(Build.VERSION.SDK_INT<26){
                 b.setPriority(Notification.PRIORITY_HIGH);
-                if(soundOn) b.setSound(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.happy_marimba_pop));
+                if(soundOn) b.setSound(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.happy_marimba_pop_ogg));
             }
             NotificationManager nm=(NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE);
             if(nm!=null) nm.notify(2001,b.build());
@@ -374,21 +401,58 @@ public class MainActivity extends Activity {
             "Add-ons".equals(cat)?"\uD83C\uDF5A":
             "Drinks".equals(cat)?"\uD83E\uDD64":"\uD83C\uDF67";
     }
+    void updateStaffBadge(){
+        if(staffBadge==null) return;
+        boolean show=accessToken!=null&&pendingCount>0;
+        staffBadge.setVisibility(show?View.VISIBLE:View.GONE);
+        if(show) staffBadge.setText(pendingCount>99?"99+":String.valueOf(pendingCount));
+    }
+    void setPendingCount(int n){ pendingCount=Math.max(n,0); updateStaffBadge(); }
+    /* Lightweight Pending-count fetch for the Staff badge. Signed-out: no
+       badge. Errors are ignored here; admin load handles session expiry. */
+    void fetchPendingCount(){
+        if(accessToken==null){ setPendingCount(0); return; }
+        api("GET","/rest/v1/botsilog_orders?select=id&status=eq.Pending",null,true,new Cb(){
+            public void ok(String body){ setPendingCount(toList(body).size()); }
+            public void err(String m){ /* keep last known count */ }
+        });
+    }
     LinearLayout bottomNav(){
         LinearLayout nav=row();
+        nav.setClipToPadding(false); nav.setClipChildren(false);
         nav.setBackgroundColor(Color.WHITE); nav.setElevation(dp(16));
         nav.setPadding(dp(8),dp(6),dp(8),dp(8));
         String[][] tabs={{"Home","\u2302"},{"Menu","\u2630"},{"Track","\u25CE"},{"Staff","\u2605"}};
         for(String[] t:tabs){
             boolean active=t[0].equals(navTab);
             LinearLayout item=col(); item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setClipToPadding(false); item.setClipChildren(false);
             item.setContentDescription(t[0]);
             item.setMinimumHeight(dp(52));
             TextView icon=tv(t[1],20,true,active?ORANGE:GRAY);
             icon.setGravity(Gravity.CENTER);
             if(active){ icon.setBackground(bg(Color.parseColor("#FFEDD5"),16,Color.parseColor("#FFEDD5"),0));
                 icon.setPadding(dp(16),dp(1),dp(16),dp(1)); }
-            item.addView(icon);
+            if("Staff".equals(t[0])){
+                // Icon + red Pending-count badge overlay (hidden at 0).
+                FrameLayout wrap=new FrameLayout(this);
+                wrap.setClipToPadding(false); wrap.setClipChildren(false);
+                wrap.addView(icon,new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER));
+                staffBadge=tv("",10,true,Color.WHITE);
+                staffBadge.setGravity(Gravity.CENTER); staffBadge.setSingleLine(true);
+                staffBadge.setIncludeFontPadding(false);
+                staffBadge.setMinWidth(dp(18)); staffBadge.setMinimumHeight(dp(18));
+                staffBadge.setPadding(dp(4),dp(1),dp(4),dp(1));
+                staffBadge.setBackground(bg(Color.parseColor("#DC2626"),9,Color.WHITE,1));
+                staffBadge.setElevation(dp(4));
+                FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,dp(18),Gravity.TOP|Gravity.END);
+                blp.setMargins(0,-dp(2),-dp(10),0);
+                wrap.addView(staffBadge,blp);
+                item.addView(wrap);
+                updateStaffBadge();
+            }else item.addView(icon);
             String label=t[0];
             if("Menu".equals(label)&&cartCount()>0) label="Menu ("+cartCount()+")";
             TextView lab=tv(label,12,true,active?ORANGE:GRAY);
@@ -1311,7 +1375,7 @@ public class MainActivity extends Activity {
                                 .putString("access_token",accessToken).apply();
                             PushRegistration.requestRegistration(MainActivity.this);
                             PushRegistration.syncIfStaff(MainActivity.this);
-                            ui.post(this::showAdmin);
+                            ui.post(()->{ fetchPendingCount(); showAdmin(); });
                         }else{
                             String m=r.optString("error_description",r.optString("msg","Sign in failed"));
                             ui.post(()->{ login.setEnabled(true); login.setText("Sign in"); err.setText(m); });
@@ -1329,7 +1393,7 @@ public class MainActivity extends Activity {
     }
     void logout(){
         PushRegistration.disableBeforeLogout(this);
-        accessToken=null; knownOrderIds=null; adminLoaded=false;
+        accessToken=null; knownOrderIds=null; adminLoaded=false; setPendingCount(0);
         getSharedPreferences("botsilog",MODE_PRIVATE).edit().remove("access_token").apply();
         ui.removeCallbacks(pollRunnable);
         toast("Signed out."); showShop();
@@ -1498,6 +1562,10 @@ public class MainActivity extends Activity {
                         adminOrders=results.get(0); adminItems=results.get(1);
                         adminPayments=results.get(2); adminProducts=results.get(3);
                         adminCustomers=results.get(4);
+                        int pc=0;
+                        for(JSONObject o:adminOrders)
+                            if("Pending".equals(o.optString("status"))) pc++;
+                        setPendingCount(pc);
                         checkNewOrders();
                         products=new ArrayList<>();
                         for(JSONObject p:adminProducts)
