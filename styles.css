@@ -1164,3 +1164,29 @@ html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!impor
 .track-ordernum{font-size:1.5rem;font-weight:900;color:var(--orange);text-align:center;letter-spacing:.02em}
 .track-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .track-updated{text-align:center}
+
+/* ---- v43 (Drew): Silog Meals spacing — NEW! badge hugs the name.
+   Cause: .menu-name was flex with .menu-name-text{flex:1}, so the text
+   stretched across the whole name column and pushed the badge far right
+   (Bangus Silog), leaving the dotted leader uneven. Fix: name+badge are
+   inline (badge sits 6px after the last word, even when long names wrap),
+   the name column sizes to its content, and the dotted leader alone
+   fills the remaining space up to the fixed price/+ columns. ---- */
+.menu-row,.cat-popup-rows .menu-row,
+html.app-mobile .menu-row,html.app-mobile .cat-popup-rows .menu-row{
+  grid-template-columns:minmax(0,auto) minmax(12px,1fr) 88px 28px!important;
+  column-gap:8px!important;align-items:end!important}
+.menu-main{min-width:0;max-width:100%}
+.menu-name{display:block!important;min-width:0;overflow-wrap:break-word}
+.menu-name-text{display:inline;flex:none!important;overflow-wrap:break-word}
+.new-badge{display:inline-block;flex:none;margin-left:6px!important;
+  vertical-align:2px;white-space:nowrap}
+.menu-dots{align-self:end!important;min-width:12px!important;margin-bottom:6px!important}
+.menu-price{align-self:end!important;width:auto!important;text-align:right!important;
+  white-space:nowrap;font-variant-numeric:tabular-nums lining-nums}
+.menu-add{align-self:end!important;justify-self:end!important}
+@media (max-width:640px){
+  .menu-row,.cat-popup-rows .menu-row{
+    grid-template-columns:minmax(0,auto) minmax(10px,1fr) 88px 28px!important;
+    column-gap:7px!important}
+}
