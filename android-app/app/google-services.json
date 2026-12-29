@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "723888378136",
+    "project_id": "botsilog17",
+    "storage_bucket": "botsilog17.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:723888378136:android:b656853010e5376b5fce6d",
+        "android_client_info": {
+          "package_name": "com.botsilog.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGGieH0gsah4qI2t427g8XtkfjyAN6w6g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

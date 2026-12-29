@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Botsilog" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:statusBarColor">@color/botsilog_orange</item>
+        <item name="android:navigationBarColor">@color/botsilog_cream</item>
+    </style>
+</resources>

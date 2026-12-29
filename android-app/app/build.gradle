@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+
+android {
+    namespace 'com.botsilog.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.botsilog.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 23
+        versionName "4.1"
+    }
+
+    signingConfigs {
+        botsilog {
+            def ks = System.getenv('BOTSILOG_KEYSTORE') ?: '../../../../tools/debug.keystore'
+            if (file(ks).exists()) {
+                storeFile file(ks)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.botsilog
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            signingConfig signingConfigs.botsilog
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
+    implementation 'com.google.firebase:firebase-messaging'
+}
