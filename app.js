@@ -154,13 +154,29 @@
   }
 
   /* ---------------------------------------------------------------- shop */
-  function renderChips() {
-    $('categoryChips').innerHTML = CATEGORIES.map(function (c) {
+  function centerChip(smooth) {
+    var box = $('categoryChips');
+    var chip = box.querySelector('.chip.active');
+    if (!chip) return;
+    var target = chip.offsetLeft - (box.clientWidth - chip.offsetWidth) / 2;
+    var max = Math.max(0, box.scrollWidth - box.clientWidth);
+    target = Math.max(0, Math.min(target, max)); // edge chips clamp
+    box.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'auto' });
+  }
+  function renderChips(smooth) {
+    var box = $('categoryChips');
+    var keepScroll = box.scrollLeft;
+    box.innerHTML = CATEGORIES.map(function (c) {
       return '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
     }).join('');
-    Array.prototype.forEach.call($('categoryChips').querySelectorAll('[data-cat]'), function (b) {
-      b.addEventListener('click', function () { state.category = b.getAttribute('data-cat'); renderChips(); renderMenu(); });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-cat]'), function (b) {
+      b.addEventListener('click', function () {
+        state.category = b.getAttribute('data-cat');
+        renderChips(true); renderMenu();
+      });
     });
+    box.scrollLeft = keepScroll; // re-render never resets scroll to start
+    requestAnimationFrame(function () { centerChip(!!smooth); });
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
   function cleanDescription(d) {
@@ -1167,8 +1183,8 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v3.6… 📲', 4500);
-    fetch('botsilog-apk.js?v=30&t=' + Date.now(), { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v3.7… 📲', 4500);
+    fetch('botsilog-apk.js?v=32&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1178,9 +1194,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v3.6.apk';
+        link.href = url; link.download = 'Botsilog-v3.7.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v3.6 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v3.7 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
@@ -1204,10 +1220,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '31'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '32'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '31'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '32'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
