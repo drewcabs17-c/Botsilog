@@ -1153,16 +1153,10 @@
   /* Download / Install Online Order App — matik, no instructions popup.
      Android: direct Botsilog.apk download. iOS: native Share sheet.
      Desktop: native install prompt. Hidden when already installed. */
-  var deferredInstall = null;
-  var appInstalled = false;
-  try {
-    appInstalled = isAppMobile;
-  } catch (e) { /* older browsers */ }
   var installBtn = $('installBtn');
-  function updateInstallBtn() { if (installBtn) installBtn.hidden = appInstalled; }
   function downloadApk() {
-    toast('Downloading Botsilog app… 📲', 4000);
-    fetch('botsilog-apk.js', { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v3.3… 📲', 4500);
+    fetch('botsilog-apk.js?v=28&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1171,56 +1165,37 @@
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url; a.download = 'Botsilog.apk';
-        document.body.appendChild(a); a.click(); a.remove();
+        var link = document.createElement('a');
+        link.href = url; link.download = 'Botsilog-v3.3.apk';
+        document.body.appendChild(link); link.click(); link.remove();
+        toast('Na-download ang Native App v3.3 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
   }
   function onInstallClick() {
-    if (appInstalled) return;
     var ua = navigator.userAgent || '';
     var isIos = /iPhone|iPad|iPod/i.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/Android/i.test(ua));
     if (isIos) {
-      if (navigator.share) {
-        navigator.share({ title: 'Botsilog — Online Order App', url: location.href })
-          .catch(function () { /* cancelled: do nothing */ });
-      }
+      if (navigator.share) navigator.share({ title: 'Botsilog — Online Order App', url: location.href }).catch(function () {});
+      else toast('Tap Share, dayon Add to Home Screen 📲');
       return;
     }
-    if (/Android/i.test(ua)) { downloadApk(); return; }
-    if (deferredInstall) {
-      var promptEvent = deferredInstall;
-      deferredInstall = null;
-      promptEvent.prompt();
-      promptEvent.userChoice.then(function (choice) {
-        if (choice && choice.outcome === 'accepted') {
-          appInstalled = true; updateInstallBtn();
-        }
-      }).catch(function () { toast('Open in Chrome to install 📲'); });
-    } else {
-      toast('Open in Chrome to install 📲');
-    }
+    /* Android incl. Desktop-site UA (no "Android" token), touch laptops,
+       and desktop: ALWAYS the native APK, never the PWA install prompt. */
+    downloadApk();
   }
   if (installBtn) installBtn.addEventListener('click', onInstallClick);
-  window.addEventListener('beforeinstallprompt', function (ev) {
-    ev.preventDefault(); deferredInstall = ev;
-  });
-  window.addEventListener('appinstalled', function () {
-    appInstalled = true; deferredInstall = null; updateInstallBtn();
-    toast('Salamat! Na-install na ang Botsilog app 🎉', 4500);
-  });
-  updateInstallBtn();
+  window.addEventListener('beforeinstallprompt', function (ev) { ev.preventDefault(); });
   if ('serviceWorker' in navigator) {
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '27'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '28'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '27'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '28'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
