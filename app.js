@@ -701,6 +701,36 @@
 
   /* ------------------------------------------- new-order notifications */
   var knownOrderIds = null;   // null until first admin load (no ding for old orders)
+  /* Staff pending badge (topbar, left overlay): pulses while there are
+     Pending orders Staff has not opened yet; opening Staff marks them
+     seen (badge stays static); a new Pending order pulses again. */
+  var currentView = 'shop';
+  var pendingIds = [];
+  var seenPendingIds = {};
+  function renderStaffBadge() {
+    var el = $('staffBadge'); if (!el) return;
+    var show = !!(state.session && state.session.access_token && pendingIds.length);
+    el.hidden = !show;
+    if (!show) { el.classList.remove('pulse'); return; }
+    el.textContent = pendingIds.length > 99 ? '99+' : String(pendingIds.length);
+    var unseen = pendingIds.some(function (id) { return !seenPendingIds[id]; });
+    el.classList.toggle('pulse', unseen && currentView !== 'staff');
+  }
+  function setPendingIds(ids) {
+    pendingIds = ids || [];
+    if (currentView === 'staff') markPendingSeen();
+    renderStaffBadge();
+  }
+  function markPendingSeen() {
+    pendingIds.forEach(function (id) { seenPendingIds[id] = true; });
+    renderStaffBadge();
+  }
+  function fetchStaffBadge() {
+    if (!state.session || !state.session.access_token) { pendingIds = []; renderStaffBadge(); return; }
+    sbFetch('/rest/v1/botsilog_orders?select=id&status=eq.Pending&limit=200')
+      .then(function (rows) { setPendingIds((rows || []).map(function (r) { return r.id; })); })
+      .catch(function () { /* keep last known badge */ });
+  }
   var orderPollTimer = null;
   var soundOn = true;
   var audioCtx = null;
@@ -773,6 +803,7 @@
           var fresh = findNewOrders(knownOrderIds, rows);
           if (fresh.length) { notifyNewOrders(fresh); rememberOrders(rows); }
         }
+        fetchStaffBadge();
         // Auto-refresh all admin data, unless staff is mid-edit/typing.
         if (!isEditingAdmin()) loadAdmin();
       })
@@ -788,6 +819,7 @@
   function stopOrderPolling() {
     if (orderPollTimer) clearTimeout(orderPollTimer);
     orderPollTimer = null; knownOrderIds = null;
+    pendingIds = []; seenPendingIds = {}; renderStaffBadge();
   }
 
   /* --------------------------------------------------------------- staff */
@@ -819,6 +851,7 @@
     $('staffLogin').hidden = true;
     $('staffAdmin').hidden = false;
     startOrderPolling();
+    fetchStaffBadge();
     loadAdmin();
   }
   function loadAdmin() {
@@ -837,6 +870,8 @@
         rememberOrders(state.admin.orders);
         if (freshOrders.length) notifyNewOrders(freshOrders);
       }
+      setPendingIds(state.admin.orders.filter(function (o) { return o.status === 'Pending'; })
+        .map(function (o) { return o.id; }));
       state.products = state.admin.products.filter(function (p) { return p.active && p.category !== 'More'; });
       state.live = true; $('previewNotice').hidden = true;
       renderMenu(); renderStats(); renderOrders(); renderAdminProducts(); renderCustomers(); renderPayments();
@@ -1084,6 +1119,8 @@
 
   /* ----------------------------------------------------------------- nav */
   function showView(name) {
+    currentView = name;
+    if (name === 'staff') markPendingSeen();
     ['shop', 'track', 'staff'].forEach(function (v) {
       $('view-' + v).hidden = v !== name;
     });
@@ -1189,8 +1226,8 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v4.2… 📲', 4500);
-    fetch('botsilog-apk.js?v=37&t=' + Date.now(), { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v4.3… 📲', 4500);
+    fetch('botsilog-apk.js?v=38&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1200,9 +1237,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v4.2.apk';
+        link.href = url; link.download = 'Botsilog-v4.3.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v4.2 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v4.3 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });

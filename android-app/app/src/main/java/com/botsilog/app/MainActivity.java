@@ -147,6 +147,11 @@ public class MainActivity extends Activity {
     boolean soundOn=true;
     int pendingCount=0; // Pending orders, shown as red badge on Staff tab
     TextView staffBadge;
+    // Badge pulses while Pending orders are unseen; opening Staff marks
+    // them seen (static badge); a new Pending order pulses again.
+    final java.util.Set<String> pendingIds=new java.util.HashSet<>();
+    final java.util.Set<String> seenPendingIds=new java.util.HashSet<>();
+    ValueAnimator badgePulse;
     final BroadcastReceiver newOrderPing=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             fetchPendingCount(); // FCM arrived while app open: refresh badge
@@ -406,6 +411,30 @@ public class MainActivity extends Activity {
         boolean show=accessToken!=null&&pendingCount>0;
         staffBadge.setVisibility(show?View.VISIBLE:View.GONE);
         if(show) staffBadge.setText(pendingCount>99?"99+":String.valueOf(pendingCount));
+        boolean unseen=false;
+        for(String id:pendingIds) if(!seenPendingIds.contains(id)){ unseen=true; break; }
+        if(show&&unseen&&!"admin".equals(screen)) startBadgePulse(); else stopBadgePulse();
+    }
+    void startBadgePulse(){
+        if(staffBadge==null||badgePulse!=null) return;
+        final TextView b=staffBadge;
+        badgePulse=ValueAnimator.ofFloat(1f,1.18f);
+        badgePulse.setDuration(800); badgePulse.setRepeatMode(ValueAnimator.REVERSE);
+        badgePulse.setRepeatCount(ValueAnimator.INFINITE);
+        badgePulse.addUpdateListener(a->{ float v=(Float)a.getAnimatedValue();
+            b.setScaleX(v); b.setScaleY(v); });
+        badgePulse.start();
+    }
+    void stopBadgePulse(){
+        if(badgePulse!=null){ badgePulse.cancel(); badgePulse=null; }
+        if(staffBadge!=null){ staffBadge.setScaleX(1f); staffBadge.setScaleY(1f); }
+    }
+    void markPendingSeen(){ seenPendingIds.addAll(pendingIds); updateStaffBadge(); }
+    void setPendingIds(java.util.Collection<String> ids){
+        pendingIds.clear(); if(ids!=null) pendingIds.addAll(ids);
+        pendingCount=pendingIds.size();
+        if("admin".equals(screen)) seenPendingIds.addAll(pendingIds);
+        updateStaffBadge();
     }
     void setPendingCount(int n){ pendingCount=Math.max(n,0); updateStaffBadge(); }
     /* Lightweight Pending-count fetch for the Staff badge. Signed-out: no
@@ -413,7 +442,11 @@ public class MainActivity extends Activity {
     void fetchPendingCount(){
         if(accessToken==null){ setPendingCount(0); return; }
         api("GET","/rest/v1/botsilog_orders?select=id&status=eq.Pending",null,true,new Cb(){
-            public void ok(String body){ setPendingCount(toList(body).size()); }
+            public void ok(String body){
+                java.util.List<String> ids=new ArrayList<>();
+                for(JSONObject o:toList(body)) ids.add(o.optString("id"));
+                setPendingIds(ids);
+            }
             public void err(String m){ /* keep last known count */ }
         });
     }
@@ -439,6 +472,7 @@ public class MainActivity extends Activity {
                 wrap.setClipToPadding(false); wrap.setClipChildren(false);
                 wrap.addView(icon,new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER));
+                stopBadgePulse();
                 staffBadge=tv("",10,true,Color.WHITE);
                 staffBadge.setGravity(Gravity.CENTER); staffBadge.setSingleLine(true);
                 staffBadge.setIncludeFontPadding(false);
@@ -447,8 +481,8 @@ public class MainActivity extends Activity {
                 staffBadge.setBackground(bg(Color.parseColor("#DC2626"),9,Color.WHITE,1));
                 staffBadge.setElevation(dp(4));
                 FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,dp(18),Gravity.TOP|Gravity.END);
-                blp.setMargins(0,-dp(2),-dp(10),0);
+                    ViewGroup.LayoutParams.WRAP_CONTENT,dp(18),Gravity.TOP|Gravity.START);
+                blp.setMargins(-dp(10),-dp(2),0,0); // left side, close to the star
                 wrap.addView(staffBadge,blp);
                 item.addView(wrap);
                 updateStaffBadge();
@@ -1334,6 +1368,7 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------- staff */
     void showStaff(){
+        markPendingSeen();
         requestNotificationPermission(); // Android asks "Allow notifications?"
         if(accessToken!=null){
             PushRegistration.requestRegistration(this);
@@ -1393,7 +1428,8 @@ public class MainActivity extends Activity {
     }
     void logout(){
         PushRegistration.disableBeforeLogout(this);
-        accessToken=null; knownOrderIds=null; adminLoaded=false; setPendingCount(0);
+        accessToken=null; knownOrderIds=null; adminLoaded=false;
+        pendingIds.clear(); seenPendingIds.clear(); setPendingCount(0);
         getSharedPreferences("botsilog",MODE_PRIVATE).edit().remove("access_token").apply();
         ui.removeCallbacks(pollRunnable);
         toast("Signed out."); showShop();
@@ -1562,10 +1598,10 @@ public class MainActivity extends Activity {
                         adminOrders=results.get(0); adminItems=results.get(1);
                         adminPayments=results.get(2); adminProducts=results.get(3);
                         adminCustomers=results.get(4);
-                        int pc=0;
+                        java.util.List<String> pids=new ArrayList<>();
                         for(JSONObject o:adminOrders)
-                            if("Pending".equals(o.optString("status"))) pc++;
-                        setPendingCount(pc);
+                            if("Pending".equals(o.optString("status"))) pids.add(o.optString("id"));
+                        setPendingIds(pids);
                         checkNewOrders();
                         products=new ArrayList<>();
                         for(JSONObject p:adminProducts)

@@ -25,8 +25,8 @@
     try{sessionStorage.setItem('botsilog-app','1');}catch(e){}}
 }catch(e){}})();
 </script>
-<link rel="manifest" href="manifest.webmanifest?v=37">
-<link rel="stylesheet" href="styles.css?v=37">
+<link rel="manifest" href="manifest.webmanifest?v=38">
+<link rel="stylesheet" href="styles.css?v=38">
 </head>
 <body>
 <header class="topbar">
@@ -36,7 +36,7 @@
   </a>
   <nav>
     <button class="navbtn" data-nav="track"><span class="nav-full">Track order</span><span class="nav-short">Track</span></button>
-    <button class="navbtn" data-nav="staff">Staff</button>
+    <button class="navbtn staff-navbtn" data-nav="staff">Staff<span id="staffBadge" class="staff-badge" hidden></span></button>
     <button id="cartBtn" class="cartbtn" aria-label="Open cart">🛒 <span id="cartCount">0</span></button>
   </nav>
 </header>
@@ -51,7 +51,7 @@
         <p class="hero-info"><a href="https://maps.app.goo.gl/jzwFerBVLjGinbEP8?g_st=ac" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">📍 313 San Roque St., Poblacion, Albuera, Leyte — open in Google Maps</a><br>
         🕓 Monday–Sunday · 4pm–12mn · 🛵 Delivery available</p>
         <div class="hero-actions">
-          <button id="installBtn" class="btn primary install-btn" type="button">📲 Download Native App v4.2 (APK)</button>
+          <button id="installBtn" class="btn primary install-btn" type="button">📲 Download Native App v4.3 (APK)</button>
         </div>
       </div>
     </div>
@@ -278,8 +278,8 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="config.js?v=37"></script>
-<script src="menu-data.js?v=37"></script>
-<script src="app.js?v=37"></script>
+<script src="config.js?v=38"></script>
+<script src="menu-data.js?v=38"></script>
+<script src="app.js?v=38"></script>
 </body>
 </html>
