@@ -482,7 +482,9 @@ public class MainActivity extends Activity {
                 staffBadge.setElevation(dp(4));
                 FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,dp(18),Gravity.TOP|Gravity.START);
-                blp.setMargins(-dp(10),-dp(2),0,0); // left side, close to the star
+                // Overlay the star itself (left-top of the glyph): active icon
+                // has 16dp side padding, so shift right to stay on the glyph.
+                blp.setMargins(dp(active?15:-1),-dp(5),0,0);
                 wrap.addView(staffBadge,blp);
                 item.addView(wrap);
                 updateStaffBadge();
