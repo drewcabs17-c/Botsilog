@@ -1355,7 +1355,7 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v4.8.apk';
+        link.href = url; link.download = 'Botsilog-v5.1.apk';
         document.body.appendChild(link); link.click(); link.remove();
         toast('Na-download ang Native App v4.8 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);

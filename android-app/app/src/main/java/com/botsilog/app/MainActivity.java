@@ -224,8 +224,14 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26)
             v.setAutoSizeTextTypeUniformWithConfiguration(minSp,maxSp,1,TypedValue.COMPLEX_UNIT_SP);
     }
+    // v5.1 (Drew): ONE shared NEW! sticker everywhere in the app —
+    // Home Popular cards + Menu rows copy Staff Admin Products exactly.
+    // Same constants, no per-screen parameters.
+    static final int NEW_TOP_PAD_DP=18;   // uniform name top padding
+    static final int NEW_PILL_TEXT_SP=9;
+    static final int NEW_NAME_TEXT_SP=16; // same name size Home/Menu/Admin
     TextView newPill(){
-        TextView pill=tv("NEW!",9,true,Color.WHITE);
+        TextView pill=tv("NEW!",NEW_PILL_TEXT_SP,true,Color.WHITE);
         pill.setGravity(Gravity.CENTER); pill.setSingleLine(true); pill.setIncludeFontPadding(false);
         pill.setMinWidth(dp(44)); pill.setMinimumHeight(dp(20));
         pill.setBackground(grad(Color.parseColor("#22C55E"),GREEN,11));
@@ -244,10 +250,10 @@ public class MainActivity extends Activity {
         }},2400);
     }
     // Wrap a name view so NEW! overlays above its top-left, taking no layout space.
-    FrameLayout nameWithNew(TextView name,boolean isNew,int topPadDp){
+    FrameLayout nameWithNew(TextView name,boolean isNew){
         FrameLayout wrap=new FrameLayout(this);
         wrap.setClipChildren(false); wrap.setClipToPadding(false);
-        name.setPadding(0,dp(topPadDp),0,0);
+        name.setPadding(0,dp(NEW_TOP_PAD_DP),0,0);
         wrap.addView(name,new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         if(isNew){
@@ -873,19 +879,20 @@ public class MainActivity extends Activity {
         popularBox.addView(tv("Popular & NEW ⭐",19,true,INK),mw(14,8));
         HorizontalScrollView hsv=new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout strip=row();
+        hsv.setClipChildren(false); hsv.setClipToPadding(false);
+        LinearLayout strip=row(); strip.setClipChildren(false); strip.setClipToPadding(false);
         int i=0;
         for(JSONObject p:picks){
             LinearLayout card=col();
             card.setBackground(ripple(bg(Color.WHITE,20,Color.parseColor("#FED7AA"),1),
                 Color.argb(45,234,88,12)));
-            card.setElevation(dp(7));
+            card.setElevation(dp(7)); card.setClipChildren(false); card.setClipToPadding(false);
             card.setPadding(dp(14),dp(14),dp(14),dp(14));
             card.setMinimumWidth(dp(168)); card.setMinimumHeight(dp(150));
             TextView em=tv(catEmoji(p.optString("category")),34,false,INK);
             card.addView(em);
-            TextView nm=tv(p.optString("name"),15,true,INK);
-            nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p),18),mw(8,2));
+            TextView nm=tv(p.optString("name"),NEW_NAME_TEXT_SP,true,INK);
+            nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p)),mw(0,2));
             card.addView(tv(p.optString("category"),12,false,GRAY));
             LinearLayout pr=row();
             TextView price=tv(peso(p.optLong("price_cents")),16,true,ORANGE);
@@ -1001,9 +1008,10 @@ public class MainActivity extends Activity {
         LinearLayout main=col();
         LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
         mlp.setMargins(dp(12),0,dp(8),0); main.setLayoutParams(mlp);
-        TextView name=tv(label,16,true,INK);
+        TextView name=tv(label,NEW_NAME_TEXT_SP,true,INK);
         name.setMaxLines(3);
-        main.addView(nameWithNew(name,isNew(p),18));
+        main.setClipChildren(false); main.setClipToPadding(false);
+        main.addView(nameWithNew(name,isNew(p)));
         List<String> ch=choicesFor(p);
         if(stock<=0) main.addView(tv("Sold out",12,true,RED));
         else if(stock<=5) main.addView(tv("Only "+stock+" left",12,true,ORANGE));
@@ -2137,7 +2145,7 @@ public class MainActivity extends Activity {
             // style/animation as Menu tab. (Old standalone pill stretched
             // MATCH_PARENT across the whole admin card.)
             card.addView(nameWithNew(tv(p.optString("name")+"  ·  "+p.optString("category")+
-                (p.optBoolean("active")?"":"  · Inactive"),16,true,INK),isNew(p),18));
+                (p.optBoolean("active")?"":"  · Inactive"),NEW_NAME_TEXT_SP,true,INK),isNew(p)));
             card.addView(tv(peso(p.optLong("price_cents"))+" · Stock "+p.optInt("stock")+
                 " · "+p.optString("sku"),13,false,GRAY));
             java.util.List<String> ch=choicesFor(p);
