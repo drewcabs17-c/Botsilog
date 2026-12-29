@@ -1183,8 +1183,8 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v3.7… 📲', 4500);
-    fetch('botsilog-apk.js?v=32&t=' + Date.now(), { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v3.8… 📲', 4500);
+    fetch('botsilog-apk.js?v=33&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1194,9 +1194,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v3.7.apk';
+        link.href = url; link.download = 'Botsilog-v3.8.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v3.7 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v3.8 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
@@ -1220,10 +1220,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '32'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '33'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '32'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '33'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
