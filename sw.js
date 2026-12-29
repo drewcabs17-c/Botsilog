@@ -1,9 +1,9 @@
 /* Botsilog service worker: cache the app shell for fast repeat loads.
    API/database requests always go to the network. */
-const CACHE = 'botsilog-v33';
+const CACHE = 'botsilog-v34';
 const SHELL = [
-  './', 'index.html', 'styles.css?v=33', 'app.js?v=33', 'config.js?v=33', 'menu-data.js?v=33',
-  'manifest.webmanifest?v=33',
+  './', 'index.html', 'styles.css?v=34', 'app.js?v=34', 'config.js?v=34', 'menu-data.js?v=34',
+  'manifest.webmanifest?v=34',
   'icons/icon.svg', 'icons/maskable.svg'
 ];
 self.addEventListener('install', (e) => {
