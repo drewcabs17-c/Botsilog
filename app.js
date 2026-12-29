@@ -163,6 +163,17 @@
     });
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
+  function cleanDescription(d) {
+    return String(d || '').replace(/\s*•\s*Flavors:[^•]*/g, '').replace(/^Flavors:[^•]*•?\s*/, '')
+      .replace(/\s*•\s*NEW!?\b/g, '').replace(/^NEW!?\b\s*•?\s*/, '').trim();
+  }
+  function composeDescription(base, isNew, flavors) {
+    var d = cleanDescription(base);
+    if (isNew) d = (d ? d + ' • ' : '') + 'NEW!';
+    var fl = String(flavors || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(', ');
+    if (fl) d = (d ? d + ' • ' : '') + 'Flavors: ' + fl;
+    return d;
+  }
   /* Poster sub-grouping (display only): variant rows under a group header,
      exactly like the printed menu. Products/order data are unchanged. */
   function groupInfo(p) {
@@ -192,7 +203,7 @@
       '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
       (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
       '<span class="menu-main"><span class="menu-name"><span class="menu-name-text">' + esc(displayLabel || p.name) + '</span>' +
-      (isNewItem(p) ? '<span class="new-badge">NEW</span>' : '') + '</span>' +
+      (isNewItem(p) ? '<span class="new-badge">NEW!</span>' : '') + '</span>' +
       (out ? '<span class="menu-desc sold">Sold out</span>' :
         (p.stock <= 5 ? '<span class="menu-desc low">Only ' + p.stock + ' left</span>' : '')) +
       '</span>' +
@@ -583,7 +594,7 @@
     detail = { id: id, qty: 1 };
     $('detailCategory').textContent = p.category;
     $('detailName').textContent = p.name;
-    $('detailDescription').textContent = p.description || '';
+    $('detailDescription').textContent = cleanDescription(p.description);
     $('detailPrice').textContent = formatPeso(p.price_cents);
     $('detailStock').textContent = p.stock > 0 ? 'Stock ' + p.stock : 'Sold out';
     $('detailStock').className = 'stock' + (p.stock <= 5 ? ' low' : '');
@@ -922,9 +933,9 @@
     });
     $('productsList').innerHTML = list.map(function (p) {
       return '<div class="list-card"><div class="head row" style="justify-content:space-between">' +
-        '<div><strong>' + esc(p.name) + '</strong> <span class="badge">' + esc(p.category) + '</span>' +
+        '<div><strong>' + esc(p.name) + '</strong>' + (isNewItem(p) ? ' <span class="new-badge">NEW!</span>' : '') + ' <span class="badge">' + esc(p.category) + '</span>' +
         (p.active ? '' : '<span class="badge">Inactive</span>') +
-        '<br><span class="muted small">' + esc(p.sku) + ' · ' + esc(p.description || '') + '</span></div>' +
+        '<br><span class="muted small">' + esc(p.sku) + ' · ' + esc(cleanDescription(p.description)) + (choicesFor(p).length ? ' · Flavors/choice: ' + esc(choicesFor(p).join(', ')) : '') + '</span></div>' +
         '<div><strong>' + formatPeso(p.price_cents) + '</strong> · Stock ' + p.stock + '</div></div>' +
         '<div class="row" style="margin-top:10px"><button class="btn ghost small" data-edit-product="' + p.id + '">Edit</button>' +
         '<button class="btn danger small" data-del-product="' + p.id + '">Delete</button></div></div>';
@@ -935,7 +946,8 @@
         if (!p) return;
         $('pfId').value = p.id; $('pfName').value = p.name; $('pfSku').value = p.sku;
         $('pfCategory').value = p.category; $('pfPrice').value = p.price_cents / 100;
-        $('pfStock').value = p.stock; $('pfDescription').value = p.description || '';
+        $('pfStock').value = p.stock; $('pfDescription').value = cleanDescription(p.description);
+        $('pfFlavors').value = choicesFor(p).join(', '); $('pfNew').checked = isNewItem(p);
         $('pfActive').checked = !!p.active;
         $('productFormTitle').textContent = 'Edit product';
         $('productForm').scrollIntoView({ behavior: 'smooth' });
@@ -954,7 +966,7 @@
     ev.preventDefault();
     var body = {
       name: $('pfName').value.trim(), sku: $('pfSku').value.trim(),
-      category: $('pfCategory').value, description: $('pfDescription').value.trim(),
+      category: $('pfCategory').value, description: composeDescription($('pfDescription').value, $('pfNew').checked, $('pfFlavors').value),
       price_cents: Math.round(parseFloat($('pfPrice').value) * 100),
       stock: parseInt($('pfStock').value, 10), active: $('pfActive').checked
     };
@@ -966,7 +978,7 @@
       .catch(function (e) { toast(e.message); });
   }
   function resetProductForm() {
-    $('productForm').reset(); $('pfId').value = ''; $('pfActive').checked = true;
+    $('productForm').reset(); $('pfId').value = ''; $('pfActive').checked = true; $('pfNew').checked = false; $('pfFlavors').value = '';
     $('productFormTitle').textContent = 'Add product';
   }
   function renderCustomers() {
@@ -1155,8 +1167,8 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v3.3… 📲', 4500);
-    fetch('botsilog-apk.js?v=28&t=' + Date.now(), { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v3.4… 📲', 4500);
+    fetch('botsilog-apk.js?v=29&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1166,9 +1178,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v3.3.apk';
+        link.href = url; link.download = 'Botsilog-v3.4.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v3.3 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v3.4 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
@@ -1192,10 +1204,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '28'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '29'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '28'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '29'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
