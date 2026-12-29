@@ -163,9 +163,13 @@ public class MainActivity extends Activity {
     static final String[] ADMIN_ICONS={"🧾","🍳","👥","📊"};
     String statsText="";
     LinearLayout savedTrackBox;
+    final java.util.Map<String,LinearLayout> trackSlots=new java.util.HashMap<>();
+    final java.util.Map<String,String> trackSigs=new java.util.HashMap<>();
+    final java.util.Map<String,TextView> trackUpdatedViews=new java.util.HashMap<>();
+    final java.util.Map<String,Runnable> trackExpiryRunnables=new java.util.HashMap<>();
     final Runnable trackPollRunnable = new Runnable(){
         @Override public void run(){
-            if("track".equals(screen)){ renderSavedTrack(); ui.postDelayed(this,15000); }
+            if("track".equals(screen)){ renderSavedTrack(); ui.postDelayed(this,10000); }
         }
     };
     final Runnable pollRunnable = new Runnable(){
@@ -1337,7 +1341,9 @@ public class MainActivity extends Activity {
             for(int i=0;i<arr.length()&&out.size()<5;i++){
                 JSONObject o=arr.optJSONObject(i); if(o==null) continue;
                 String on=o.optString("order_number"), ph=o.optString("phone");
-                if(!on.isEmpty()&&!ph.isEmpty()) out.add(new String[]{on,ph});
+                long fin=o.optLong("finished_at",0);
+                if(!on.isEmpty()&&!ph.isEmpty())
+                    out.add(new String[]{on,ph,fin>0?String.valueOf(fin):""});
             }
         }catch(Exception ignored){}
         return out;
@@ -1346,7 +1352,9 @@ public class MainActivity extends Activity {
         try{
             JSONArray arr=new JSONArray();
             for(String[] o:list){ JSONObject j=new JSONObject();
-                j.put("order_number",o[0]); j.put("phone",o[1]); arr.put(j); }
+                j.put("order_number",o[0]); j.put("phone",o[1]);
+                if(o.length>2&&!o[2].isEmpty()) j.put("finished_at",Long.parseLong(o[2]));
+                arr.put(j); }
             getSharedPreferences("botsilog",MODE_PRIVATE).edit()
                 .putString("saved_orders",arr.toString()).apply();
         }catch(Exception ignored){}
@@ -1354,17 +1362,68 @@ public class MainActivity extends Activity {
     void saveOrderForTracking(String orderNumber,String phone){
         if(orderNumber==null||orderNumber.isEmpty()||phone==null||phone.isEmpty()) return;
         List<String[]> list=new ArrayList<>();
-        list.add(new String[]{orderNumber,phone});
+        list.add(new String[]{orderNumber,phone,""});
         for(String[] o:savedOrders())
             if(!(o[0].equals(orderNumber)&&o[1].equals(phone))&&list.size()<5) list.add(o);
         storeSavedOrders(list);
     }
-    void removeSavedOrder(String orderNumber,String phone){
-        List<String[]> list=new ArrayList<>();
-        for(String[] o:savedOrders())
-            if(!(o[0].equals(orderNumber)&&o[1].equals(phone))) list.add(o);
-        storeSavedOrders(list);
-        renderSavedTrack();
+    String trackKey(String[] o){ return o[0]+"|"+o[1]; }
+    boolean isFinishedStatus(String status){
+        return "Completed".equals(status)||"Cancelled".equals(status);
+    }
+    /* Completed/Cancelled orders stay visible 1 minute, then auto-remove. */
+    List<String[]> pruneExpiredSavedOrders(){
+        long now=System.currentTimeMillis();
+        List<String[]> kept=new ArrayList<>();
+        for(String[] o:savedOrders()){
+            long fin=o.length>2&&!o[2].isEmpty()?Long.parseLong(o[2]):0;
+            if(!(fin>0&&now-fin>=60000)) kept.add(o);
+        }
+        if(kept.size()!=savedOrders().size()) storeSavedOrders(kept);
+        return kept;
+    }
+    void expireSavedOrder(final String key){
+        trackExpiryRunnables.remove(key);
+        List<String[]> kept=new ArrayList<>();
+        for(String[] o:savedOrders()) if(!trackKey(o).equals(key)) kept.add(o);
+        storeSavedOrders(kept);
+        trackSigs.remove(key); trackUpdatedViews.remove(key);
+        final LinearLayout slot=trackSlots.remove(key);
+        if(slot!=null&&slot.getParent()!=null){
+            slot.animate().alpha(0f).setDuration(450).withEndAction(()->{
+                if(slot.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup)slot.getParent()).removeView(slot);
+                if("track".equals(screen)&&savedOrders().isEmpty()) renderSavedTrack();
+            }).start();
+        }
+    }
+    void scheduleTrackExpiry(String[] o){
+        if(o.length<=2||o[2].isEmpty()) return;
+        final String key=trackKey(o);
+        if(trackExpiryRunnables.containsKey(key)) return;
+        long wait=Math.max(0,60000-(System.currentTimeMillis()-Long.parseLong(o[2])));
+        Runnable r=()->expireSavedOrder(key);
+        trackExpiryRunnables.put(key,r);
+        ui.postDelayed(r,wait);
+    }
+    void noteTrackStatus(String[] saved,String status){
+        List<String[]> list=savedOrders(); boolean changed=false;
+        for(String[] o:list){
+            if(!trackKey(o).equals(trackKey(saved))) continue;
+            if(isFinishedStatus(status)&&(o.length<=2||o[2].isEmpty())){
+                o[2]=String.valueOf(System.currentTimeMillis()); changed=true;
+            }
+            if(!isFinishedStatus(status)&&o.length>2&&!o[2].isEmpty()){
+                o[2]=""; changed=true;
+            }
+            saved[2]=o[2];
+        }
+        if(changed) storeSavedOrders(list);
+        if(saved.length>2&&!saved[2].isEmpty()) scheduleTrackExpiry(saved);
+        else {
+            Runnable r=trackExpiryRunnables.remove(trackKey(saved));
+            if(r!=null) ui.removeCallbacks(r);
+        }
     }
     String trackStatusText(String status){
         if("Ready".equals(status)) return "✅ READY NA! Kuhaa na 🎉";
@@ -1373,7 +1432,10 @@ public class MainActivity extends Activity {
         if("Cancelled".equals(status)) return "❌ Cancelled";
         return "⏳ Pending — gihulat pa ma-confirm";
     }
-    LinearLayout trackCard(JSONObject r,String orderNumber,String phone){
+    String trackUpdatedText(){
+        return "Updated "+new SimpleDateFormat("h:mm a",Locale.US).format(new Date());
+    }
+    LinearLayout trackCard(JSONObject r,String key){
         String status=r.optString("status");
         LinearLayout card=col();
         card.setBackground(bg(GLASS,22,ORANGE,2)); card.setElevation(dp(8));
@@ -1403,65 +1465,99 @@ public class MainActivity extends Activity {
             " · Balance "+peso(r.optLong("balance_cents")),16,true,ORANGE),mw(8,4));
         card.addView(tv(r.optString("fulfillment")+" · preferred payment: "+
             r.optString("preferred_payment"),13,false,GRAY));
-        TextView upd=tv("Updated "+new SimpleDateFormat("h:mm:ss a",Locale.US).format(new Date())
-            +" · auto-refresh 15s",12,false,GRAY);
+        TextView upd=tv(trackUpdatedText(),12,false,GRAY);
         upd.setGravity(Gravity.CENTER); card.addView(upd,mw(6,2));
-        LinearLayout actions=row();
-        Button refresh=btn("⟳ Refresh status",Color.WHITE,INK); compactBtn(refresh);
-        refresh.setOnClickListener(v->renderSavedTrack());
-        Button remove=btn("✕ Remove saved order",Color.WHITE,RED); compactBtn(remove);
-        remove.setOnClickListener(v->removeSavedOrder(orderNumber,phone));
-        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-        half.setMargins(0,dp(8),dp(4),0); actions.addView(refresh,half);
-        LinearLayout.LayoutParams half2=new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-        half2.setMargins(dp(4),dp(8),0,0); actions.addView(remove,half2);
-        card.addView(actions);
+        trackUpdatedViews.put(key,upd);
         return card;
     }
     void renderSavedTrack(){
         final LinearLayout box=savedTrackBox;
         if(box==null||!"track".equals(screen)) return;
-        List<String[]> saved=savedOrders();
-        box.removeAllViews();
+        List<String[]> saved=pruneExpiredSavedOrders();
+        for(String[] o:saved) scheduleTrackExpiry(o);
         if(saved.isEmpty()){
-            box.addView(tv("Wala pa kay saved order. Pag-order nimo, automatic ma-save diri. "+
-                "Pwede pud nimo i-track manually sa ubos.",15,false,GRAY),mw(6,6));
+            trackSlots.clear(); trackSigs.clear(); trackUpdatedViews.clear();
+            if(!"track-empty".equals(box.getTag())){
+                box.removeAllViews(); box.setTag("track-empty");
+                box.addView(tv("Wala pa kay saved order. Pag-order nimo, automatic ma-save diri. "+
+                    "Pwede pud nimo i-track manually sa ubos.",15,false,GRAY),mw(6,6));
+            }
             return;
         }
+        if("track-empty".equals(box.getTag())){ box.removeAllViews(); box.setTag(null); }
+        /* Stable slot per saved order: silent polls only touch a slot's
+           contents when its data actually changed — no screen flash. */
+        java.util.Set<String> wanted=new java.util.HashSet<>();
+        for(String[] o:saved) wanted.add(trackKey(o));
+        for(String key:new ArrayList<>(trackSlots.keySet())){
+            if(!wanted.contains(key)){
+                LinearLayout slot=trackSlots.remove(key);
+                trackSigs.remove(key); trackUpdatedViews.remove(key);
+                if(slot!=null&&slot.getParent()==box) box.removeView(slot);
+            }
+        }
         for(String[] o:saved){
-            final String on=o[0], ph=o[1];
-            final LinearLayout slot=col();
-            slot.addView(tv(on+" — checking status…",15,false,GRAY),mw(10,0));
-            box.addView(slot);
+            final String on=o[0], ph=o[1], key=trackKey(o);
+            final String[] savedEntry=o;
+            LinearLayout slot=trackSlots.get(key);
+            if(slot==null||slot.getParent()!=box){
+                slot=col();
+                slot.addView(tv(on+" — checking status…",15,false,GRAY),mw(10,0));
+                box.addView(slot);
+                trackSlots.put(key,slot);
+            }
+            final LinearLayout fslot=slot;
             try{
                 JSONObject b=new JSONObject();
                 b.put("p_order_number",on); b.put("p_phone",ph);
                 api("POST","/rest/v1/rpc/botsilog_track_order",b,false,new Cb(){
                     public void ok(String resp){
-                        if(savedTrackBox!=box) return; // screen rebuilt meanwhile
-                        slot.removeAllViews();
+                        if(savedTrackBox!=box) return;
                         if(resp==null||resp.trim().equals("null")||resp.trim().isEmpty()){
-                            slot.addView(tv(on+" — wala na nakit-an ni nga order.",15,true,RED),mw(10,4));
-                            Button remove=btn("✕ Remove saved order",Color.WHITE,RED);
-                            remove.setOnClickListener(v->removeSavedOrder(on,ph));
-                            slot.addView(remove); return;
+                            if(!"missing".equals(trackSigs.get(key))){
+                                trackSigs.put(key,"missing"); fslot.removeAllViews();
+                                fslot.addView(tv(on+" — wala na nakit-an ni nga order.",15,true,RED),mw(10,4));
+                            }
+                            return;
                         }
-                        try{ slot.addView(trackCard(new JSONObject(resp),on,ph),mw(12,0)); }
-                        catch(Exception e){ slot.addView(tv("Dili mabasa ang tubag.",15,true,RED),mw(10,0)); }
+                        if(resp.equals(trackSigs.get(key))){
+                            TextView upd=trackUpdatedViews.get(key);
+                            if(upd!=null&&!trackUpdatedText().equals(upd.getText().toString()))
+                                upd.setText(trackUpdatedText());
+                            return;
+                        }
+                        try{
+                            JSONObject r=new JSONObject(resp);
+                            noteTrackStatus(savedEntry,r.optString("status"));
+                            if(savedEntry.length>2&&!savedEntry[2].isEmpty()
+                                &&System.currentTimeMillis()-Long.parseLong(savedEntry[2])>=60000){
+                                expireSavedOrder(key); return;
+                            }
+                            trackSigs.put(key,resp);
+                            fslot.removeAllViews();
+                            fslot.addView(trackCard(r,key),mw(12,0));
+                        }catch(Exception e){
+                            if(!"bad".equals(trackSigs.get(key))){
+                                trackSigs.put(key,"bad"); fslot.removeAllViews();
+                                fslot.addView(tv("Dili mabasa ang tubag.",15,true,RED),mw(10,0));
+                            }
+                        }
                     }
                     public void err(String m){
                         if(savedTrackBox!=box) return;
-                        slot.removeAllViews();
-                        slot.addView(tv(on+" — "+m,15,true,RED),mw(10,4));
-                        Button refresh=btn("⟳ Refresh status",Color.WHITE,INK);
-                        refresh.setOnClickListener(v->renderSavedTrack());
-                        slot.addView(refresh);
+                        String sig="err:"+m;
+                        if(sig.equals(trackSigs.get(key))) return;
+                        trackSigs.put(key,sig); fslot.removeAllViews();
+                        fslot.addView(tv(on+" — "+m,15,true,RED),mw(10,4));
                     }
                 });
-            }catch(Exception e){ slot.removeAllViews();
-                slot.addView(tv(on+" — "+e.getMessage(),15,true,RED),mw(10,0)); }
+            }catch(Exception e){
+                String sig="err:"+e.getMessage();
+                if(!sig.equals(trackSigs.get(key))){
+                    trackSigs.put(key,sig); fslot.removeAllViews();
+                    fslot.addView(tv(on+" — "+e.getMessage(),15,true,RED),mw(10,0));
+                }
+            }
         }
     }
     void showTrack(){ showTrack("",""); }
@@ -1469,12 +1565,9 @@ public class MainActivity extends Activity {
         screen="track";
         LinearLayout body=screenRoot("Track order");
         body.addView(tv("Imong last order ma-save diri — balik lang bisag kanus-a, "+
-            "makita nimo kung Ready na. Auto-refresh kada 15 seconds samtang abli ni.",
-            14,false,GRAY),mw(2,4));
+            "makita nimo kung Ready na.",14,false,GRAY),mw(2,4));
+        trackSlots.clear(); trackSigs.clear(); trackUpdatedViews.clear();
         savedTrackBox=col(); body.addView(savedTrackBox);
-        Button refreshAll=btn("⟳ Refresh status",ORANGE,Color.WHITE);
-        refreshAll.setOnClickListener(v->renderSavedTrack());
-        body.addView(refreshAll,mw(12,4));
         body.addView(tv("Track another order",18,true,INK),mw(16,2));
         EditText order=input("Order number (e.g. ORD-000001)",InputType.TYPE_CLASS_TEXT);
         order.setText(preOrder); body.addView(order);
@@ -1521,7 +1614,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v->showShop()); body.addView(back,mw(16,0));
         renderSavedTrack();
         ui.removeCallbacks(trackPollRunnable);
-        ui.postDelayed(trackPollRunnable,15000);
+        ui.postDelayed(trackPollRunnable,10000);
     }
 
     /* ------------------------------------------------------------- staff */

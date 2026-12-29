@@ -679,6 +679,7 @@
      saved order(s) with fresh status. Up to 5 recent, deduped. */
   var SAVED_ORDERS_KEY = 'botsilog_saved_orders';
   var trackTimer = null;
+  var trackExpiryTimers = {};
   function loadSavedOrders() {
     try {
       var list = JSON.parse(localStorage.getItem(SAVED_ORDERS_KEY) || '[]');
@@ -698,11 +699,50 @@
     list.unshift({ order_number: orderNumber, phone: phone });
     storeSavedOrders(list);
   }
-  function removeSavedOrder(orderNumber, phone) {
-    storeSavedOrders(loadSavedOrders().filter(function (o) {
-      return !(o.order_number === orderNumber && o.phone === phone);
-    }));
-    renderSavedTrack();
+  function trackKey(o) { return o.order_number + '|' + o.phone; }
+  function isFinishedStatus(status) { return status === 'Completed' || status === 'Cancelled'; }
+  /* Completed/Cancelled orders stay visible 1 minute, then auto-remove. */
+  function pruneExpiredSavedOrders() {
+    var now = Date.now();
+    var list = loadSavedOrders();
+    var kept = list.filter(function (o) { return !(o.finished_at && now - o.finished_at >= 60000); });
+    if (kept.length !== list.length) storeSavedOrders(kept);
+    return kept;
+  }
+  function expireSavedOrder(key) {
+    delete trackExpiryTimers[key];
+    storeSavedOrders(loadSavedOrders().filter(function (o) { return trackKey(o) !== key; }));
+    var box = $('savedTrack'); if (!box) return;
+    var card = box.querySelector('[data-track-key="' + key.replace(/"/g, '') + '"]');
+    if (card) {
+      card.style.transition = 'opacity .45s ease';
+      card.style.opacity = '0';
+      setTimeout(function () {
+        if (card.parentNode) card.parentNode.removeChild(card);
+        if (!box.querySelector('.order-card') && currentView === 'track') renderSavedTrack();
+      }, 460);
+    }
+  }
+  function scheduleTrackExpiry(saved) {
+    var key = trackKey(saved);
+    if (!saved.finished_at || trackExpiryTimers[key]) return;
+    var wait = Math.max(0, 60000 - (Date.now() - saved.finished_at));
+    trackExpiryTimers[key] = setTimeout(function () { expireSavedOrder(key); }, wait);
+  }
+  function noteTrackStatus(saved, status) {
+    var list = loadSavedOrders(); var changed = false;
+    list.forEach(function (o) {
+      if (trackKey(o) !== trackKey(saved)) return;
+      if (isFinishedStatus(status) && !o.finished_at) { o.finished_at = Date.now(); changed = true; }
+      if (!isFinishedStatus(status) && o.finished_at) { delete o.finished_at; changed = true; }
+      saved.finished_at = o.finished_at;
+    });
+    if (changed) storeSavedOrders(list);
+    if (saved.finished_at) scheduleTrackExpiry(saved);
+    else if (trackExpiryTimers[trackKey(saved)]) {
+      clearTimeout(trackExpiryTimers[trackKey(saved)]);
+      delete trackExpiryTimers[trackKey(saved)];
+    }
   }
   function trackStatusText(status) {
     switch (status) {
@@ -713,9 +753,11 @@
       default: return '⏳ Pending — gihulat pa ma-confirm';
     }
   }
-  function trackCardHtml(res, saved) {
-    return '<div class="order-card" style="margin-top:16px">' +
-      '<div class="track-ordernum">' + esc(res.order_number) + '</div>' +
+  function trackUpdatedText() {
+    return 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function trackCardInner(res) {
+    return '<div class="track-ordernum">' + esc(res.order_number) + '</div>' +
       '<div class="track-status-big ' + esc(res.status) + '">' + esc(trackStatusText(res.status)) + '</div>' +
       '<ul>' + (res.items || []).map(function (i) {
         return '<li>' + i.quantity + ' × ' + esc(i.product_name) + ' — ' + formatPeso(i.unit_price_cents * i.quantity) + '</li>';
@@ -723,21 +765,38 @@
       '<p>Total <strong>' + formatPeso(res.total_cents) + '</strong> · Paid <strong>' + formatPeso(res.paid_cents) +
       '</strong> · Balance <strong>' + formatPeso(res.balance_cents) + '</strong></p>' +
       '<p class="muted small">' + esc(res.fulfillment) + ' · preferred payment: ' + esc(res.preferred_payment) + '</p>' +
-      '<p class="muted small track-updated">Updated ' + new Date().toLocaleTimeString() + ' · auto-refresh 15s</p>' +
-      '<div class="track-actions">' +
-      '<button class="btn ghost" type="button" data-track-refresh>⟳ Refresh status</button>' +
-      '<button class="btn ghost" type="button" data-track-remove="' + esc(saved.order_number) +
-      '" data-track-phone="' + esc(saved.phone) + '">✕ Remove saved order</button></div></div>';
+      '<p class="muted small track-updated">' + trackUpdatedText() + '</p>';
   }
   function renderSavedTrack() {
     var box = $('savedTrack'); if (!box) return;
-    var saved = loadSavedOrders();
+    var saved = pruneExpiredSavedOrders();
+    saved.forEach(scheduleTrackExpiry);
     if (!saved.length) {
-      box.innerHTML = '<p class="muted">Wala pa kay saved order. Pag-order nimo, automatic ma-save diri. ' +
+      var emptyHtml = '<p class="muted">Wala pa kay saved order. Pag-order nimo, automatic ma-save diri. ' +
         'Pwede pud nimo i-track manually sa ubos.</p>';
+      if (box.innerHTML !== emptyHtml) box.innerHTML = emptyHtml;
       return;
     }
-    if (!box.querySelector('.order-card')) box.innerHTML = '<p class="muted">Checking saved order status…</p>';
+    /* Build one stable card slot per saved order once; silent polls only
+       touch a card's inner text when its data actually changed. */
+    var wanted = {};
+    saved.forEach(function (o) { wanted[trackKey(o)] = true; });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-track-key]'), function (card) {
+      if (!wanted[card.getAttribute('data-track-key')]) card.parentNode.removeChild(card);
+    });
+    var placeholder = box.querySelector(':scope > p.muted');
+    if (placeholder) placeholder.parentNode.removeChild(placeholder);
+    saved.forEach(function (o) {
+      if (!box.querySelector('[data-track-key="' + trackKey(o).replace(/"/g, '') + '"]')) {
+        var card = document.createElement('div');
+        card.className = 'order-card';
+        card.style.marginTop = '16px';
+        card.setAttribute('data-track-key', trackKey(o));
+        card.innerHTML = '<div class="track-ordernum">' + esc(o.order_number) + '</div>' +
+          '<p class="muted">Checking saved order status…</p>';
+        box.appendChild(card);
+      }
+    });
     Promise.all(saved.map(function (o) {
       return sbFetch('/rest/v1/rpc/botsilog_track_order', {
         method: 'POST', body: { p_order_number: o.order_number, p_phone: o.phone }
@@ -745,26 +804,34 @@
         .catch(function (e) { return { saved: o, error: e.message }; });
     })).then(function (rows) {
       if (currentView !== 'track') return;
-      box.innerHTML = rows.map(function (r) {
-        if (r.error) return '<div class="order-card" style="margin-top:16px"><div class="track-ordernum">' +
-          esc(r.saved.order_number) + '</div><p class="error">' + esc(r.error) + '</p>' +
-          '<div class="track-actions"><button class="btn ghost" type="button" data-track-refresh>⟳ Refresh status</button>' +
-          '<button class="btn ghost" type="button" data-track-remove="' + esc(r.saved.order_number) +
-          '" data-track-phone="' + esc(r.saved.phone) + '">✕ Remove saved order</button></div></div>';
-        if (!r.res) return '<div class="order-card" style="margin-top:16px"><div class="track-ordernum">' +
-          esc(r.saved.order_number) + '</div><p class="error">Wala na nakit-an ni nga order.</p>' +
-          '<div class="track-actions"><button class="btn ghost" type="button" data-track-remove="' +
-          esc(r.saved.order_number) + '" data-track-phone="' + esc(r.saved.phone) +
-          '">✕ Remove saved order</button></div></div>';
-        return trackCardHtml(r.res, r.saved);
-      }).join('');
-      Array.prototype.forEach.call(box.querySelectorAll('[data-track-refresh]'), function (b) {
-        b.addEventListener('click', renderSavedTrack);
-      });
-      Array.prototype.forEach.call(box.querySelectorAll('[data-track-remove]'), function (b) {
-        b.addEventListener('click', function () {
-          removeSavedOrder(b.getAttribute('data-track-remove'), b.getAttribute('data-track-phone'));
-        });
+      rows.forEach(function (r) {
+        var card = box.querySelector('[data-track-key="' + trackKey(r.saved).replace(/"/g, '') + '"]');
+        if (!card) return;
+        var sig, inner;
+        if (r.error) {
+          sig = 'err:' + r.error;
+          inner = '<div class="track-ordernum">' + esc(r.saved.order_number) + '</div>' +
+            '<p class="error">' + esc(r.error) + '</p>';
+        } else if (!r.res) {
+          sig = 'missing';
+          inner = '<div class="track-ordernum">' + esc(r.saved.order_number) + '</div>' +
+            '<p class="error">Wala na nakit-an ni nga order.</p>';
+        } else {
+          noteTrackStatus(r.saved, r.res.status);
+          if (r.saved.finished_at && Date.now() - r.saved.finished_at >= 60000) {
+            expireSavedOrder(trackKey(r.saved)); return;
+          }
+          sig = JSON.stringify(r.res);
+          inner = trackCardInner(r.res);
+        }
+        if (card.getAttribute('data-track-sig') === sig) {
+          /* Nothing changed: only the minute clock may tick, in place. */
+          var upd = card.querySelector('.track-updated');
+          if (upd && upd.textContent !== trackUpdatedText()) upd.textContent = trackUpdatedText();
+          return;
+        }
+        card.setAttribute('data-track-sig', sig);
+        card.innerHTML = inner;
       });
     });
   }
@@ -772,7 +839,7 @@
     if (trackTimer) return;
     trackTimer = setInterval(function () {
       if (currentView === 'track' && !document.hidden && loadSavedOrders().length) renderSavedTrack();
-    }, 15000);
+    }, 10000);
   }
   function trackOrder(ev) {
     ev.preventDefault();
@@ -1325,8 +1392,8 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v4.6… 📲', 4500);
-    fetch('botsilog-apk.js?v=41&t=' + Date.now(), { cache: 'no-store' })
+    toast('Downloading Botsilog Native App v4.7… 📲', 4500);
+    fetch('botsilog-apk.js?v=42&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
         var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
@@ -1336,9 +1403,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v4.6.apk';
+        link.href = url; link.download = 'Botsilog-v4.7.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v4.6 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v4.7 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });
