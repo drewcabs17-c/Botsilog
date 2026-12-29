@@ -2133,13 +2133,15 @@ public class MainActivity extends Activity {
         adminContent.addView(add,mw(2,10));
         for(JSONObject p:adminProducts){
             LinearLayout card=adminCard();
-            card.addView(tv(p.optString("name")+"  ·  "+p.optString("category")+
-                (p.optBoolean("active")?"":"  · Inactive"),16,true,INK));
+            // v5.0 (Drew): small NEW! sticker above the name, same size/
+            // style/animation as Menu tab. (Old standalone pill stretched
+            // MATCH_PARENT across the whole admin card.)
+            card.addView(nameWithNew(tv(p.optString("name")+"  ·  "+p.optString("category")+
+                (p.optBoolean("active")?"":"  · Inactive"),16,true,INK),isNew(p),18));
             card.addView(tv(peso(p.optLong("price_cents"))+" · Stock "+p.optInt("stock")+
                 " · "+p.optString("sku"),13,false,GRAY));
             java.util.List<String> ch=choicesFor(p);
             if(!ch.isEmpty()) card.addView(tv("Flavors/choice: "+String.join(", ",ch),13,false,GRAY));
-            if(isNew(p)) card.addView(newPill());
             card.addView(tv("Tap to edit / flavors / NEW! / delete",12,false,GRAY));
             card.setOnClickListener(v->openProductForm(p));
             adminContent.addView(card,mw(8,0));

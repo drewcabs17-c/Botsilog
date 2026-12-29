@@ -1212,3 +1212,63 @@ html.app-mobile .menu-row,html.app-mobile .cat-popup-rows .menu-row{
   90%{transform:rotate(-4deg) scale(1.12)}
   96%{transform:rotate(-6deg) scale(1)}}
 @media (prefers-reduced-motion: reduce){.menu-name .new-badge{animation:none}}
+
+/* ---- v46 (Drew): bulletproof menu board, pure CSS normal flow.
+   Root cause of desktop overlap: JS masonry measured box heights and
+   set 8px grid-row spans; a stale/early measurement gave Silog Meals
+   too small a span, so dense flow packed Add-ons/Drinks on top of it.
+   Now: explicit grid areas + auto rows, no JS spans, no dense packing,
+   no absolute boxes. Rows size to the tallest box in the row, so boxes
+   can never overlap at ANY monitor/screen width. ---- */
+.menu-board{grid-auto-rows:auto!important;grid-auto-flow:row!important;
+  align-items:stretch!important;margin-bottom:0!important}
+.menu-board .cat-box{grid-row-end:auto!important;height:auto!important;
+  align-self:stretch!important;display:flex;flex-direction:column}
+.menu-board .cat-rows{flex:1 1 auto;align-content:space-evenly}
+.menu-board .cat-box:not(.cat-silog-meals):not(.cat-cold-desserts) .cat-rows{justify-content:space-evenly}
+@media (min-width:1100px){
+  .menu-board{grid-template-columns:repeat(6,1fr)!important;gap:46px 20px!important}
+  .menu-board:not(.menu-board--partial){
+    grid-template-areas:
+      "silog silog silog silog solo solo"
+      "silog silog silog silog sides sides"
+      "addons addons drinks drinks cold cold"!important}
+  .menu-board:not(.menu-board--partial) .cat-silog-meals{grid-area:silog!important}
+  .menu-board:not(.menu-board--partial) .cat-solo-meals{grid-area:solo!important}
+  .menu-board:not(.menu-board--partial) .cat-sides{grid-area:sides!important}
+  .menu-board:not(.menu-board--partial) .cat-add-ons{grid-area:addons!important}
+  .menu-board:not(.menu-board--partial) .cat-drinks{grid-area:drinks!important}
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-area:cold!important}
+  .menu-board--partial{grid-template-areas:none!important}
+  .menu-board--partial .cat-box{grid-area:auto!important;grid-column:span 2!important}
+  .menu-board--partial .cat-silog-meals{grid-column:span 4!important}
+  .menu-board--partial .cat-box.cat-solo{grid-column:1/-1!important}
+}
+@media (min-width:641px) and (max-width:1099px){
+  .menu-board{grid-template-columns:1fr 1fr!important;gap:42px 18px!important}
+  .menu-board:not(.menu-board--partial){
+    grid-template-areas:
+      "silog silog"
+      "solo sides"
+      "drinks addons"
+      "drinks cold"!important}
+  .menu-board:not(.menu-board--partial) .cat-silog-meals{grid-area:silog!important}
+  .menu-board:not(.menu-board--partial) .cat-solo-meals{grid-area:solo!important}
+  .menu-board:not(.menu-board--partial) .cat-sides{grid-area:sides!important}
+  .menu-board:not(.menu-board--partial) .cat-add-ons{grid-area:addons!important}
+  .menu-board:not(.menu-board--partial) .cat-drinks{grid-area:drinks!important}
+  .menu-board:not(.menu-board--partial) .cat-cold-desserts{grid-area:cold!important}
+  .menu-board--partial{grid-template-areas:none!important}
+  .menu-board--partial .cat-box{grid-area:auto!important;grid-column:span 1!important}
+  .menu-board--partial .cat-silog-meals{grid-column:1/-1!important}
+  .menu-board--partial .cat-box.cat-solo{grid-column:1/-1!important}
+}
+@media (max-width:640px){
+  .menu-board{grid-template-columns:1fr!important;grid-template-areas:none!important;
+    gap:38px!important}
+  .menu-board .cat-box{grid-area:auto!important;grid-column:1/-1!important}
+}
+/* Installed-app mobile lock stays one column at any width */
+html.app-mobile .menu-board{grid-template-columns:1fr!important;
+  grid-template-areas:none!important;gap:38px!important}
+html.app-mobile .menu-board .cat-box{grid-area:auto!important;grid-column:1/-1!important}

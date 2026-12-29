@@ -290,68 +290,20 @@
   // Add-ons + Cold Desserts as wide as Sides (right column), and the
   // two columns' bottoms align ("tupong ang pinaka-ubos"): the last box
   // of the shorter column stretches, its rows spread evenly inside.
+  // v46 (Drew): NO JS masonry. The old measured grid-row spans could be
+  // computed before fonts/content settled, letting Add-ons/Drinks boxes
+  // overlap Silog Meals on desktop. Layout is now pure CSS grid normal
+  // flow (explicit areas, auto rows) at every width, so overlap is
+  // impossible by construction on any monitor/screen. This only clears
+  // any inline span/height a cached older script may have set.
   function layoutBoard() {
     var board = $('menuGrid');
     if (!board) return;
-    var boxes = Array.prototype.slice.call(board.querySelectorAll('.cat-box'));
-    // Reset any previous stretch before measuring natural heights.
-    boxes.forEach(function (b) {
+    Array.prototype.forEach.call(board.querySelectorAll('.cat-box'), function (b) {
       b.classList.remove('cat-box--fill');
+      b.style.gridRowEnd = '';
       b.style.height = '';
     });
-    if (isAppMobile || window.innerWidth <= 640) {
-      boxes.forEach(function (b) { b.style.gridRowEnd = ''; });
-      return;
-    }
-    var gap = window.innerWidth >= 900 ? 44 : 40;
-    var spans = {};
-    boxes.forEach(function (b) {
-      var span = Math.max(1, Math.ceil((b.offsetHeight + gap) / 8));
-      spans[b.className.match(/cat-[a-z-]+/g).filter(function (c) {
-        return c !== 'cat-box' && c !== 'cat-solo';
-      })[0]] = { box: b, span: span };
-      b.style.gridRowEnd = 'span ' + span;
-    });
-    // Bottom alignment only for the full menu; filtered/search views
-    // keep plain packing so nothing stretches absurdly.
-    var full = ['cat-silog-meals', 'cat-solo-meals', 'cat-sides',
-      'cat-add-ons', 'cat-drinks', 'cat-cold-desserts']
-      .every(function (c) { return spans[c]; });
-    if (!full) return;
-    function stretch(entry, extraRows) {
-      if (!entry || extraRows <= 0) return;
-      entry.span += extraRows;
-      entry.box.style.gridRowEnd = 'span ' + entry.span;
-      entry.box.style.height = (entry.span * 8 - gap) + 'px';
-      entry.box.classList.add('cat-box--fill');
-    }
-    if (window.innerWidth >= 1100) {
-      // Poster: Silog (left, span 4) vs Solo+Sides (right, span 2) —
-      // stretch the shorter side so both bottoms tupong, then the
-      // bottom thirds Add-ons/Drinks/Cold Desserts to one height.
-      var rightSpan = spans['cat-solo-meals'].span + spans['cat-sides'].span;
-      var diff = rightSpan - spans['cat-silog-meals'].span;
-      var cap = 32; // max 256px of distributed stretch
-      if (diff > 0) stretch(spans['cat-silog-meals'], Math.min(diff, cap));
-      else if (diff < 0) stretch(spans['cat-sides'], Math.min(-diff, cap));
-      var thirds = [spans['cat-add-ons'], spans['cat-drinks'],
-        spans['cat-cold-desserts']];
-      var maxThird = Math.max.apply(null, thirds.map(function (t) { return t.span; }));
-      thirds.forEach(function (t) { stretch(t, maxThird - t.span); });
-    } else {
-      // Two equal columns under full-width Silog: left Solo+Drinks,
-      // right Sides+Add-ons+Cold Desserts. Stretch the last box of
-      // the shorter column so the bottoms align.
-      var leftSpan = spans['cat-solo-meals'].span + spans['cat-drinks'].span;
-      var rightColSpan = spans['cat-sides'].span + spans['cat-add-ons'].span +
-        spans['cat-cold-desserts'].span;
-      var colDiff = rightColSpan - leftSpan;
-      var colCap = 25; // max 200px of distributed stretch
-      if (colDiff > 0) stretch(spans['cat-drinks'], Math.min(colDiff, colCap));
-      else if (colDiff < 0) {
-        stretch(spans['cat-cold-desserts'], Math.min(-colDiff, colCap));
-      }
-    }
   }
   var layoutTimer = null;
   if (typeof window !== 'undefined' && window.addEventListener) {
