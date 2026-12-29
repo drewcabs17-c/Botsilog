@@ -1099,3 +1099,26 @@ html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!impor
 .sample-qr i.on{background:#431407}
 .sample-qr span{position:absolute;inset:42% 24%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.92);color:#b91c1c;font-weight:900;font-size:1.5rem;letter-spacing:.08em}
 .payment-details{text-align:center;line-height:1.6;margin-bottom:12px;overflow-wrap:anywhere}
+
+/* ---- v27: glass popups, smooth unique animation, address reveal ---- */
+.overlay{background:rgba(67,20,7,.42)!important;backdrop-filter:blur(10px) saturate(1.3);
+  -webkit-backdrop-filter:blur(10px) saturate(1.3);animation:overlayFade .32s ease both}
+@keyframes overlayFade{from{opacity:0}to{opacity:1}}
+.modal,.drawer,.detail-modal,.cat-modal{
+  background:rgba(255,250,240,.86)!important;
+  backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
+  border:1.5px solid rgba(253,186,116,.75);
+  box-shadow:0 24px 60px rgba(154,52,18,.28),inset 0 1px 0 rgba(255,255,255,.8);
+  animation:glassPop .48s cubic-bezier(.2,1.35,.32,1) both}
+@keyframes glassPop{0%{opacity:0;transform:translateY(34px) scale(.9)}
+  60%{opacity:1;transform:translateY(-4px) scale(1.015)}
+  100%{opacity:1;transform:translateY(0) scale(1)}}
+.drawer{animation:glassSlide .48s cubic-bezier(.2,1.25,.32,1) both}
+@keyframes glassSlide{from{opacity:0;transform:translateX(56px) scale(.98)}
+  to{opacity:1;transform:translateX(0) scale(1)}}
+.addr-reveal{animation:addrReveal .42s cubic-bezier(.2,1.4,.32,1) both;transform-origin:top center}
+@keyframes addrReveal{0%{opacity:0;transform:translateY(-14px) scaleY(.8)}
+  100%{opacity:1;transform:translateY(0) scaleY(1)}}
+#payInfo{cursor:pointer}
+@media (prefers-reduced-motion:reduce){
+  .overlay,.modal,.drawer,.detail-modal,.cat-modal,.addr-reveal{animation:none!important}}

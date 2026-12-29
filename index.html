@@ -25,8 +25,8 @@
     try{sessionStorage.setItem('botsilog-app','1');}catch(e){}}
 }catch(e){}})();
 </script>
-<link rel="manifest" href="manifest.webmanifest?v=26">
-<link rel="stylesheet" href="styles.css?v=26">
+<link rel="manifest" href="manifest.webmanifest?v=27">
+<link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 <header class="topbar">
@@ -213,8 +213,6 @@
         <label>Payment reference number *
           <input id="coPayRef" maxlength="80" placeholder="Reference number from GCash/Bank">
         </label>
-        <label class="radio pay-paid"><input type="checkbox" id="coPaid"> Nakabayad na ko</label>
-        <button type="button" class="btn ghost block" id="payNowBtn">Bayad karon / show QR</button>
       </div>
       <label>Note (optional)
         <input id="coNote" maxlength="500" placeholder="e.g. spicy, no salt, flavor choice…">
@@ -236,9 +234,8 @@
     <label>Reference number *
       <input id="sheetPayRef" maxlength="80" placeholder="Reference number">
     </label>
-    <label class="radio pay-paid"><input type="checkbox" id="sheetPaid"> Nakabayad na ko</label>
     <p id="paymentError" class="error"></p>
-    <button type="button" class="btn primary block" id="confirmPaymentBtn">Confirm payment</button>
+    <button type="button" class="btn primary block" id="confirmPaymentBtn">Done payment!</button>
   </div>
 </div>
 
@@ -279,8 +276,8 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="config.js?v=26"></script>
-<script src="menu-data.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="config.js?v=27"></script>
+<script src="menu-data.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

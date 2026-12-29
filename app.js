@@ -459,16 +459,16 @@
     if (pay === 'cash') {
       $('payInfo').innerHTML = '💵 <strong>Cash on pickup/delivery.</strong><br>Proceed lang sa Place order — tawagan ka sa Botsilog for confirmation.';
     } else if (pay === 'gcash') {
-      $('payInfo').innerHTML = '📱 <strong>GCash — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/number.<br>GCash number: <strong>' +
+      $('payInfo').innerHTML = '📱 <strong>GCash — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/number. Tap here to show QR.<br>GCash number: <strong>' +
         esc(PAYMENT_DETAILS.gcash.number) + '</strong><br>Account name: <strong>' + esc(PAYMENT_DETAILS.gcash.name) +
         '</strong><br>Amount: <strong>' + paymentTotalText() + '</strong>';
     } else {
-      $('payInfo').innerHTML = '🏦 <strong>Bank — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/account.<br>Bank: <strong>' +
+      $('payInfo').innerHTML = '🏦 <strong>Bank — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/account. Tap here to show QR.<br>Bank: <strong>' +
         esc(PAYMENT_DETAILS.bank.bank) + '</strong><br>Account number: <strong>' + esc(PAYMENT_DETAILS.bank.accountNumber) +
         '</strong><br>Account name: <strong>' + esc(PAYMENT_DETAILS.bank.accountName) +
         '</strong><br>Amount: <strong>' + paymentTotalText() + '</strong>';
     }
-    var ok = !online || (paymentReady && $('coPaid').checked && $('coPayRef').value.trim().length >= 4);
+    var ok = !online || (paymentReady && $('coPayRef').value.trim().length >= 4);
     $('placeOrderBtn').disabled = !ok;
     $('placeOrderBtn').style.opacity = ok ? '' : '0.45';
   }
@@ -484,7 +484,6 @@
         esc(PAYMENT_DETAILS.bank.accountNumber) + '</strong><br>Account name: <strong>' +
         esc(PAYMENT_DETAILS.bank.accountName) + '</strong><br>Amount to pay: <strong>' + paymentTotalText() + '</strong>';
     $('sheetPayRef').value = $('coPayRef').value;
-    $('sheetPaid').checked = $('coPaid').checked;
     $('paymentError').textContent = '';
     $('paymentOverlay').hidden = false;
   }
@@ -499,8 +498,8 @@
     };
     var err = validateCheckout(data, state.cart);
     if (!err && data.payment !== 'cash' &&
-        ($('coPayRef').value.trim().length < 4 || !$('coPaid').checked || !paymentReady)) {
-      err = 'Bayad una via ' + data.payment.toUpperCase() + ', isulod ang reference, ug i-confirm "Nakabayad na ko".';
+        ($('coPayRef').value.trim().length < 4 || !paymentReady)) {
+      err = 'Bayad una via ' + data.payment.toUpperCase() + ', isulod ang reference, ug pindota ang Done payment!';
       $('checkoutError').textContent = err;
       openPaymentSheet();
       return;
@@ -1070,32 +1069,34 @@
     if (cartCount(state.cart) < 1) { toast('Your cart is empty'); return; }
     $('cartOverlay').hidden = true;
     renderCart();
-    paymentReady = false; $('coPaid').checked = false; $('coPayRef').value = '';
+    paymentReady = false; $('coPayRef').value = '';
     $('checkoutOverlay').hidden = false;
     updatePaymentUi();
   });
   $('checkoutClose').addEventListener('click', closeCheckout);
   Array.prototype.forEach.call(document.querySelectorAll('input[name=fulfillment]'), function (r) {
     r.addEventListener('change', function () {
-      $('coAddressWrap').hidden = document.querySelector('input[name=fulfillment]:checked').value !== 'delivery';
+      var wrap = $('coAddressWrap');
+      var showAddr = document.querySelector('input[name=fulfillment]:checked').value === 'delivery';
+      wrap.hidden = !showAddr;
+      wrap.classList.remove('addr-reveal');
+      if (showAddr) { void wrap.offsetWidth; wrap.classList.add('addr-reveal'); $('coAddress').focus(); }
     });
   });
   $('checkoutForm').addEventListener('submit', placeOrder);
   $('coPayment').addEventListener('change', function () {
-    paymentReady = false; $('coPaid').checked = false;
+    paymentReady = false;
     updatePaymentUi();
     if (this.value !== 'cash') setTimeout(openPaymentSheet, 200);
   });
   $('coPayRef').addEventListener('input', updatePaymentUi);
-  $('coPaid').addEventListener('change', updatePaymentUi);
-  $('payNowBtn').addEventListener('click', openPaymentSheet);
+  $('payInfo').addEventListener('click', openPaymentSheet);
   $('paymentClose').addEventListener('click', closePaymentSheet);
   $('paymentOverlay').addEventListener('click', function (ev) { if (ev.target === this) closePaymentSheet(); });
   $('confirmPaymentBtn').addEventListener('click', function () {
     var ref = $('sheetPayRef').value.trim();
     if (ref.length < 4) { $('paymentError').textContent = 'Palihug isulod ang reference number.'; return; }
-    if (!$('sheetPaid').checked) { $('paymentError').textContent = 'Palihug i-check ang "Nakabayad na ko".'; return; }
-    $('coPayRef').value = ref; $('coPaid').checked = true; paymentReady = true;
+    $('coPayRef').value = ref; paymentReady = true;
     $('checkoutError').textContent = '';
     closePaymentSheet(); updatePaymentUi();
     toast('Payment reference saved ✅ Pwede na mo-place order.');
@@ -1216,10 +1217,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '26'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '27'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '26'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '27'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
