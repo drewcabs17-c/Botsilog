@@ -1,6 +1,6 @@
 /* Botsilog service worker: cache the app shell for fast repeat loads.
    API/database requests always go to the network. */
-const CACHE = 'botsilog-v44';
+const CACHE = 'botsilog-v45';
 const SHELL = [
   './', 'index.html', 'styles.css?v=42', 'app.js?v=42', 'config.js?v=42', 'menu-data.js?v=42',
   'manifest.webmanifest?v=42',

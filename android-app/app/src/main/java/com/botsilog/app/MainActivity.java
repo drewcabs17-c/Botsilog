@@ -233,7 +233,8 @@ public class MainActivity extends Activity {
         return pill;
     }
 
-    // Drew v4.8: NEW! sticker overlay above the name, gentle pop/wiggle loop.
+    // Drew v4.9: NEW! sticker raised higher above the name (18dp uniform top pad,
+    // pill 20dp tall => only ~2dp overlap, text no longer covered), pop/wiggle loop.
     void animateNewPill(final TextView pill){
         pill.postDelayed(new Runnable(){ public void run(){
             if(!pill.isAttachedToWindow()) return;
@@ -884,7 +885,7 @@ public class MainActivity extends Activity {
             TextView em=tv(catEmoji(p.optString("category")),34,false,INK);
             card.addView(em);
             TextView nm=tv(p.optString("name"),15,true,INK);
-            nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p),9),mw(8,2));
+            nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p),18),mw(8,2));
             card.addView(tv(p.optString("category"),12,false,GRAY));
             LinearLayout pr=row();
             TextView price=tv(peso(p.optLong("price_cents")),16,true,ORANGE);
@@ -1002,7 +1003,7 @@ public class MainActivity extends Activity {
         mlp.setMargins(dp(12),0,dp(8),0); main.setLayoutParams(mlp);
         TextView name=tv(label,16,true,INK);
         name.setMaxLines(3);
-        main.addView(nameWithNew(name,isNew(p),9));
+        main.addView(nameWithNew(name,isNew(p),18));
         List<String> ch=choicesFor(p);
         if(stock<=0) main.addView(tv("Sold out",12,true,RED));
         else if(stock<=5) main.addView(tv("Only "+stock+" left",12,true,ORANGE));
