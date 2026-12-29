@@ -1076,3 +1076,26 @@ html.app-mobile .drawer{width:min(420px,94vw)!important;max-width:94vw!important
 html.app-mobile .cat-popup-rows .menu-row{grid-template-columns:minmax(0,1fr) minmax(8px,auto) 92px 34px!important}
 html.app-mobile .cat-popup-rows .menu-price{font-size:1.05rem!important;width:92px!important}
 html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!important}
+
+
+/* ---- Round: category clip, cart price, NEW badge, payment flow ---- */
+.chips{padding:6px 2px 10px;overflow:visible}
+.chip{flex:0 0 auto;white-space:nowrap;line-height:1.25;padding-top:9px;padding-bottom:9px}
+.shop-tools{overflow:visible}
+.cart-line{align-items:flex-start}
+.cart-line-main{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.cart-line-price{flex:0 0 auto;white-space:nowrap;font-size:clamp(.95rem,4.5vw,1.15rem);text-align:right;padding-left:8px}
+.cart-total strong{white-space:nowrap;font-size:clamp(1rem,5vw,1.25rem)}
+.menu-name{display:flex;align-items:flex-start;gap:.45em;min-width:0}
+.menu-name-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.new-badge{flex:0 0 auto;white-space:nowrap;min-width:3.4em;text-align:center;line-height:1.25}
+.pay-info{background:#ffedd5;border:1px solid #fdba74;border-radius:16px;padding:12px 14px;margin:0 0 12px;line-height:1.5}
+.pay-paid{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:700}
+.pay-paid input{width:22px;height:22px;flex:0 0 auto}
+.payment-modal{max-width:min(480px,94vw)}
+.sample-warning{color:#b91c1c;font-weight:900;text-align:center;margin:4px 0 10px}
+.sample-qr{position:relative;width:min(240px,70vw);aspect-ratio:1;margin:0 auto 14px;background:#fff;border:1px solid #fdba74;border-radius:18px;padding:12px;display:grid;grid-template-columns:repeat(25,1fr);grid-template-rows:repeat(25,1fr);box-sizing:border-box}
+.sample-qr i{display:block}
+.sample-qr i.on{background:#431407}
+.sample-qr span{position:absolute;inset:42% 24%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.92);color:#b91c1c;font-weight:900;font-size:1.5rem;letter-spacing:.08em}
+.payment-details{text-align:center;line-height:1.6;margin-bottom:12px;overflow-wrap:anywhere}

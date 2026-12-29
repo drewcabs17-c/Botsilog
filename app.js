@@ -6,6 +6,12 @@
   var FALLBACK = (typeof window !== 'undefined' && window.BOTSILOG_FALLBACK_MENU) || [];
   var CATEGORIES = ['All', 'Silog Meals', 'Solo Meals', 'Sides', 'Add-ons', 'Drinks', 'Cold Desserts'];
   var STATUSES = ['Pending', 'Preparing', 'Ready', 'Completed', 'Cancelled'];
+  /* Payment details: SAMPLE placeholders only. Owner replaces these
+     constants (and the QR graphic) with real GCash/Bank details later. */
+  var PAYMENT_DETAILS = {
+    gcash: { number: '09XX XXX XXXX (SAMPLE)', name: 'BOTSILOG (SAMPLE)' },
+    bank: { bank: 'Sample Bank (SAMPLE)', accountNumber: 'XXXX XXXX XXXX (SAMPLE)', accountName: 'BOTSILOG (SAMPLE)' }
+  };
 
   /* Round 12: app-mobile lock. Installed PWA (standalone), iOS home-screen
      app, or the APK (?app=1, persisted in sessionStorage) always gets the
@@ -185,7 +191,7 @@
     return '<article class="menu-row' + (displayLabel ? ' menu-row--variant' : '') + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
       '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
       (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
-      '<span class="menu-main"><span class="menu-name">' + esc(displayLabel || p.name) +
+      '<span class="menu-main"><span class="menu-name"><span class="menu-name-text">' + esc(displayLabel || p.name) + '</span>' +
       (isNewItem(p) ? '<span class="new-badge">NEW</span>' : '') + '</span>' +
       (out ? '<span class="menu-desc sold">Sold out</span>' :
         (p.stock <= 5 ? '<span class="menu-desc low">Only ' + p.stock + ' left</span>' : '')) +
@@ -398,11 +404,11 @@
       var sub = formatPeso(p.price_cents) + ' each' +
         (entry.variant ? ' · ' + esc(entry.variant) : '') +
         (entry.note ? '<br>Note: ' + esc(entry.note) : '');
-      return '<div class="cart-line"><div><strong>' + esc(p.name) + '</strong><br>' +
+      return '<div class="cart-line"><div class="cart-line-main"><strong>' + esc(p.name) + '</strong><br>' +
         '<span class="muted small">' + sub + '</span><br>' +
         '<span class="qty"><button data-dec="' + esc(key) + '">−</button><b>' + qty + '</b>' +
         '<button data-inc="' + esc(key) + '">+</button></span></div>' +
-        '<strong>' + formatPeso(p.price_cents * qty) + '</strong></div>';
+        '<strong class="cart-line-price">' + formatPeso(p.price_cents * qty) + '</strong></div>';
     }).join('') : '<p class="muted">Your cart is empty. Add something tasty 🍳</p>';
     var total = formatPeso(cartTotalCents(state.cart, byId));
     $('cartTotal').textContent = total;
@@ -424,6 +430,66 @@
     });
   }
 
+
+  var paymentReady = false;
+  function paymentTotalText() {
+    return formatPeso(cartTotalCents(state.cart, productsById()));
+  }
+  function drawSampleQr() {
+    var box = $('sampleQr'); if (!box || box.dataset.done) return;
+    box.dataset.done = '1';
+    var seed = 20261229;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+    var html = '';
+    for (var y = 0; y < 25; y++) for (var x = 0; x < 25; x++) {
+      var finder = (x < 7 && y < 7) || (x > 17 && y < 7) || (x < 7 && y > 17);
+      var on;
+      if (finder) {
+        var fx = x > 17 ? x - 18 : x, fy = y > 17 ? y - 18 : y;
+        on = fx === 0 || fx === 6 || fy === 0 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4);
+      } else on = rnd() > 0.52;
+      html += '<i class="' + (on ? 'on' : '') + '"></i>';
+    }
+    box.innerHTML = html + '<span>SAMPLE</span>';
+  }
+  function updatePaymentUi() {
+    var pay = $('coPayment').value;
+    var online = pay !== 'cash';
+    $('payOnlineFields').hidden = !online;
+    if (pay === 'cash') {
+      $('payInfo').innerHTML = '💵 <strong>Cash on pickup/delivery.</strong><br>Proceed lang sa Place order — tawagan ka sa Botsilog for confirmation.';
+    } else if (pay === 'gcash') {
+      $('payInfo').innerHTML = '📱 <strong>GCash — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/number.<br>GCash number: <strong>' +
+        esc(PAYMENT_DETAILS.gcash.number) + '</strong><br>Account name: <strong>' + esc(PAYMENT_DETAILS.gcash.name) +
+        '</strong><br>Amount: <strong>' + paymentTotalText() + '</strong>';
+    } else {
+      $('payInfo').innerHTML = '🏦 <strong>Bank — bayad una bag-o place order.</strong><br>SAMPLE pa ni, dili pa tinuod nga QR/account.<br>Bank: <strong>' +
+        esc(PAYMENT_DETAILS.bank.bank) + '</strong><br>Account number: <strong>' + esc(PAYMENT_DETAILS.bank.accountNumber) +
+        '</strong><br>Account name: <strong>' + esc(PAYMENT_DETAILS.bank.accountName) +
+        '</strong><br>Amount: <strong>' + paymentTotalText() + '</strong>';
+    }
+    var ok = !online || (paymentReady && $('coPaid').checked && $('coPayRef').value.trim().length >= 4);
+    $('placeOrderBtn').disabled = !ok;
+    $('placeOrderBtn').style.opacity = ok ? '' : '0.45';
+  }
+  function openPaymentSheet() {
+    var pay = $('coPayment').value;
+    if (pay === 'cash') return;
+    drawSampleQr();
+    $('paymentTitle').textContent = pay === 'gcash' ? '📱 GCash payment' : '🏦 Bank payment';
+    $('paymentDetails').innerHTML = pay === 'gcash'
+      ? 'GCash number: <strong>' + esc(PAYMENT_DETAILS.gcash.number) + '</strong><br>Account name: <strong>' +
+        esc(PAYMENT_DETAILS.gcash.name) + '</strong><br>Amount to pay: <strong>' + paymentTotalText() + '</strong>'
+      : 'Bank: <strong>' + esc(PAYMENT_DETAILS.bank.bank) + '</strong><br>Account number: <strong>' +
+        esc(PAYMENT_DETAILS.bank.accountNumber) + '</strong><br>Account name: <strong>' +
+        esc(PAYMENT_DETAILS.bank.accountName) + '</strong><br>Amount to pay: <strong>' + paymentTotalText() + '</strong>';
+    $('sheetPayRef').value = $('coPayRef').value;
+    $('sheetPaid').checked = $('coPaid').checked;
+    $('paymentError').textContent = '';
+    $('paymentOverlay').hidden = false;
+  }
+  function closePaymentSheet() { $('paymentOverlay').hidden = true; }
+
   function placeOrder(ev) {
     ev.preventDefault();
     var data = {
@@ -432,6 +498,13 @@
       address: $('coAddress').value, payment: $('coPayment').value, note: $('coNote').value
     };
     var err = validateCheckout(data, state.cart);
+    if (!err && data.payment !== 'cash' &&
+        ($('coPayRef').value.trim().length < 4 || !$('coPaid').checked || !paymentReady)) {
+      err = 'Bayad una via ' + data.payment.toUpperCase() + ', isulod ang reference, ug i-confirm "Nakabayad na ko".';
+      $('checkoutError').textContent = err;
+      openPaymentSheet();
+      return;
+    }
     $('checkoutError').textContent = err;
     if (err) return;
     if (!state.live) {
@@ -446,6 +519,9 @@
     if (variantNotes.length) {
       data.note = (data.note ? data.note + ' · ' : '') + variantNotes.join(' · ');
     }
+    data.note = (data.note ? data.note + ' · ' : '') + (data.payment === 'cash'
+      ? 'Cash — tawagi customer for confirmation'
+      : data.payment.toUpperCase() + ' paid (SAMPLE flow) ref: ' + $('coPayRef').value.trim());
     var btn = $('placeOrderBtn');
     btn.disabled = true; btn.textContent = 'Placing order…';
     sbFetch('/rest/v1/rpc/botsilog_place_order', {
@@ -473,7 +549,9 @@
       s.innerHTML = '<div class="success"><div class="big">🎉</div><h3>Order placed!</h3>' +
         '<p>Your order number is</p><p class="ordernum">' + esc(res.order_number) + '</p>' +
         '<p>Total: <strong>' + formatPeso(res.total_cents) + '</strong> · Status: <span class="status">' + esc(res.status) + '</span></p>' +
-        '<p class="muted">Botsilog will confirm your order and payment details. ' +
+        '<p class="muted">' + (data.payment === 'cash'
+          ? 'Cash payment: tawagan ka sa Botsilog for confirmation. '
+          : data.payment.toUpperCase() + ' payment reference ' + esc($('coPayRef').value.trim()) + ' na-save. I-confirm sa Botsilog imong payment. ') +
         'Track it anytime with your order number + mobile number.</p>' +
         '<button class="btn primary" id="successTrack">Track my order</button> ' +
         '<button class="btn ghost" id="successClose">Done</button></div>';
@@ -487,7 +565,7 @@
     }).catch(function (e) {
       $('checkoutError').textContent = e.message;
     }).finally(function () {
-      btn.disabled = false; btn.textContent = 'Place order';
+      btn.textContent = 'Place order'; updatePaymentUi();
     });
   }
   function closeCheckout() {
@@ -992,7 +1070,9 @@
     if (cartCount(state.cart) < 1) { toast('Your cart is empty'); return; }
     $('cartOverlay').hidden = true;
     renderCart();
+    paymentReady = false; $('coPaid').checked = false; $('coPayRef').value = '';
     $('checkoutOverlay').hidden = false;
+    updatePaymentUi();
   });
   $('checkoutClose').addEventListener('click', closeCheckout);
   Array.prototype.forEach.call(document.querySelectorAll('input[name=fulfillment]'), function (r) {
@@ -1001,6 +1081,25 @@
     });
   });
   $('checkoutForm').addEventListener('submit', placeOrder);
+  $('coPayment').addEventListener('change', function () {
+    paymentReady = false; $('coPaid').checked = false;
+    updatePaymentUi();
+    if (this.value !== 'cash') setTimeout(openPaymentSheet, 200);
+  });
+  $('coPayRef').addEventListener('input', updatePaymentUi);
+  $('coPaid').addEventListener('change', updatePaymentUi);
+  $('payNowBtn').addEventListener('click', openPaymentSheet);
+  $('paymentClose').addEventListener('click', closePaymentSheet);
+  $('paymentOverlay').addEventListener('click', function (ev) { if (ev.target === this) closePaymentSheet(); });
+  $('confirmPaymentBtn').addEventListener('click', function () {
+    var ref = $('sheetPayRef').value.trim();
+    if (ref.length < 4) { $('paymentError').textContent = 'Palihug isulod ang reference number.'; return; }
+    if (!$('sheetPaid').checked) { $('paymentError').textContent = 'Palihug i-check ang "Nakabayad na ko".'; return; }
+    $('coPayRef').value = ref; $('coPaid').checked = true; paymentReady = true;
+    $('checkoutError').textContent = '';
+    closePaymentSheet(); updatePaymentUi();
+    toast('Payment reference saved ✅ Pwede na mo-place order.');
+  });
   $('detailClose').addEventListener('click', closeDetail);
   $('detailOverlay').addEventListener('click', function (ev) { if (ev.target === this) closeDetail(); });
   $('detailInc').addEventListener('click', function () { detail.qty += 1; updateDetail(); });
@@ -1117,10 +1216,10 @@
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '25'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '26'; } catch (e) {}
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '25'); } catch (e) {}
+      try { sessionStorage.setItem('botsilog-sw-reloaded', '26'); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
