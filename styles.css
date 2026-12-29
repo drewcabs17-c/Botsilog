@@ -1152,3 +1152,15 @@ html.app-mobile .cat-popup-rows .menu-add{width:34px!important;height:34px!impor
   0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(220,38,38,.45)}
   50%{transform:scale(1.18);box-shadow:0 0 0 6px rgba(220,38,38,0)}}
 @media (prefers-reduced-motion: reduce){.staff-badge.pulse{animation:none}}
+
+/* saved-order tracking (persists across visits) */
+.track-status-big{font-size:1.35rem;font-weight:900;text-align:center;padding:12px 10px;border-radius:14px;margin:6px 0 10px;background:#fef3c7;color:#92400e}
+.track-status-big.Preparing{background:#ffedd5;color:#c2410c}
+.track-status-big.Ready{background:#dcfce7;color:#15803d;animation:trackReadyPulse 1.6s ease-in-out infinite}
+.track-status-big.Completed{background:#dcfce7;color:#15803d}
+.track-status-big.Cancelled{background:#fee2e2;color:#b91c1c}
+@keyframes trackReadyPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
+@media (prefers-reduced-motion: reduce){.track-status-big.Ready{animation:none}}
+.track-ordernum{font-size:1.5rem;font-weight:900;color:var(--orange);text-align:center;letter-spacing:.02em}
+.track-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.track-updated{text-align:center}

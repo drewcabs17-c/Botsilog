@@ -162,6 +162,12 @@ public class MainActivity extends Activity {
     static final String[] ADMIN_TABS={"Orders","Products","Customers","Stats"};
     static final String[] ADMIN_ICONS={"🧾","🍳","👥","📊"};
     String statsText="";
+    LinearLayout savedTrackBox;
+    final Runnable trackPollRunnable = new Runnable(){
+        @Override public void run(){
+            if("track".equals(screen)){ renderSavedTrack(); ui.postDelayed(this,15000); }
+        }
+    };
     final Runnable pollRunnable = new Runnable(){
         @Override public void run(){
             if("admin".equals(screen) && accessToken!=null){ loadAdmin(false); ui.postDelayed(this,15000); }
@@ -202,7 +208,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         try{ unregisterReceiver(newOrderPing); }catch(Exception ignored){}
-        ui.removeCallbacks(pollRunnable);
+        ui.removeCallbacks(pollRunnable); ui.removeCallbacks(trackPollRunnable);
         if(chimePlayer!=null){ try{chimePlayer.release();}catch(Exception ignored){} chimePlayer=null; }
         super.onDestroy();
     }
@@ -1295,14 +1301,15 @@ public class MainActivity extends Activity {
                         try{ JSONObject r=new JSONObject(resp);
                             orderNum=r.optString("order_number"); status=r.optString("status");
                             total=r.optLong("total_cents"); }catch(Exception ignored){}
+                        saveOrderForTracking(orderNum,ph);
                         loadProducts();
                         LinearLayout done=screenRoot("Order placed! 🎉");
                         done.addView(tv("Imong order number:",15,false,GRAY),mw(10,0));
                         done.addView(tv(orderNum,32,true,ORANGE));
                         done.addView(tv("Total: "+peso(total)+" · Status: "+status,17,true,INK),mw(8,8));
                         done.addView(tv(pay.equals("cash")
-                            ? "Cash payment: tawagan ka sa Botsilog for confirmation. I-track gamit ang order number + mobile number."
-                            : pay.toUpperCase(Locale.US)+" payment reference "+ref+" na-save. I-confirm sa Botsilog imong payment. I-track gamit ang order number + mobile number.",14,false,GRAY));
+                            ? "Cash payment: tawagan ka sa Botsilog for confirmation. Na-save na imong order sa Track — ablihi bisag kanus-a aron makita kung Ready na."
+                            : pay.toUpperCase(Locale.US)+" payment reference "+ref+" na-save. I-confirm sa Botsilog imong payment. Na-save na imong order sa Track — ablihi bisag kanus-a aron makita kung Ready na.",14,false,GRAY));
                         final String on=orderNum;
                         Button track=btn("Track my order",ORANGE,Color.WHITE);
                         track.setOnClickListener(x->showTrack(on,ph)); done.addView(track,mw(16,8));
@@ -1319,23 +1326,175 @@ public class MainActivity extends Activity {
         Button back=btn("Back to cart",Color.WHITE,INK);
         back.setOnClickListener(v->showCart()); body.addView(back);
     }
+    /* Saved orders persist in SharedPreferences so leaving Track (or
+       closing the app) never loses the order: reopening Track auto-loads
+       the saved order(s) with fresh status. Up to 5 recent, deduped. */
+    List<String[]> savedOrders(){
+        List<String[]> out=new ArrayList<>();
+        try{
+            JSONArray arr=new JSONArray(getSharedPreferences("botsilog",MODE_PRIVATE)
+                .getString("saved_orders","[]"));
+            for(int i=0;i<arr.length()&&out.size()<5;i++){
+                JSONObject o=arr.optJSONObject(i); if(o==null) continue;
+                String on=o.optString("order_number"), ph=o.optString("phone");
+                if(!on.isEmpty()&&!ph.isEmpty()) out.add(new String[]{on,ph});
+            }
+        }catch(Exception ignored){}
+        return out;
+    }
+    void storeSavedOrders(List<String[]> list){
+        try{
+            JSONArray arr=new JSONArray();
+            for(String[] o:list){ JSONObject j=new JSONObject();
+                j.put("order_number",o[0]); j.put("phone",o[1]); arr.put(j); }
+            getSharedPreferences("botsilog",MODE_PRIVATE).edit()
+                .putString("saved_orders",arr.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    void saveOrderForTracking(String orderNumber,String phone){
+        if(orderNumber==null||orderNumber.isEmpty()||phone==null||phone.isEmpty()) return;
+        List<String[]> list=new ArrayList<>();
+        list.add(new String[]{orderNumber,phone});
+        for(String[] o:savedOrders())
+            if(!(o[0].equals(orderNumber)&&o[1].equals(phone))&&list.size()<5) list.add(o);
+        storeSavedOrders(list);
+    }
+    void removeSavedOrder(String orderNumber,String phone){
+        List<String[]> list=new ArrayList<>();
+        for(String[] o:savedOrders())
+            if(!(o[0].equals(orderNumber)&&o[1].equals(phone))) list.add(o);
+        storeSavedOrders(list);
+        renderSavedTrack();
+    }
+    String trackStatusText(String status){
+        if("Ready".equals(status)) return "✅ READY NA! Kuhaa na 🎉";
+        if("Preparing".equals(status)) return "🍳 Preparing — giluto na";
+        if("Completed".equals(status)) return "✔ Completed — nahuman na, salamat!";
+        if("Cancelled".equals(status)) return "❌ Cancelled";
+        return "⏳ Pending — gihulat pa ma-confirm";
+    }
+    LinearLayout trackCard(JSONObject r,String orderNumber,String phone){
+        String status=r.optString("status");
+        LinearLayout card=col();
+        card.setBackground(bg(GLASS,22,ORANGE,2)); card.setElevation(dp(8));
+        card.setPadding(dp(16),dp(14),dp(16),dp(14));
+        TextView num=tv(r.optString("order_number"),26,true,ORANGE);
+        num.setGravity(Gravity.CENTER); card.addView(num);
+        int bannerBg="Ready".equals(status)||"Completed".equals(status)?GREEN
+            :"Cancelled".equals(status)?RED
+            :"Preparing".equals(status)?Color.parseColor("#FFEDD5")
+            :Color.parseColor("#FEF3C7");
+        int bannerFg="Ready".equals(status)||"Completed".equals(status)||"Cancelled".equals(status)
+            ?Color.WHITE:"Preparing".equals(status)?Color.parseColor("#C2410C")
+            :Color.parseColor("#92400E");
+        TextView banner=tv(trackStatusText(status),20,true,bannerFg);
+        banner.setGravity(Gravity.CENTER);
+        banner.setBackground(bg(bannerBg,14,bannerBg,0));
+        banner.setPadding(dp(10),dp(12),dp(10),dp(12));
+        card.addView(banner,mw(8,10));
+        JSONArray items=r.optJSONArray("items");
+        if(items!=null) for(int i=0;i<items.length();i++){
+            JSONObject it=items.optJSONObject(i); if(it==null) continue;
+            card.addView(tv(it.optInt("quantity")+" × "+it.optString("product_name")+
+                " — "+peso(it.optLong("unit_price_cents")*it.optInt("quantity")),15,false,INK));
+        }
+        card.addView(tv("Total "+peso(r.optLong("total_cents"))+
+            " · Paid "+peso(r.optLong("paid_cents"))+
+            " · Balance "+peso(r.optLong("balance_cents")),16,true,ORANGE),mw(8,4));
+        card.addView(tv(r.optString("fulfillment")+" · preferred payment: "+
+            r.optString("preferred_payment"),13,false,GRAY));
+        TextView upd=tv("Updated "+new SimpleDateFormat("h:mm:ss a",Locale.US).format(new Date())
+            +" · auto-refresh 15s",12,false,GRAY);
+        upd.setGravity(Gravity.CENTER); card.addView(upd,mw(6,2));
+        LinearLayout actions=row();
+        Button refresh=btn("⟳ Refresh status",Color.WHITE,INK); compactBtn(refresh);
+        refresh.setOnClickListener(v->renderSavedTrack());
+        Button remove=btn("✕ Remove saved order",Color.WHITE,RED); compactBtn(remove);
+        remove.setOnClickListener(v->removeSavedOrder(orderNumber,phone));
+        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        half.setMargins(0,dp(8),dp(4),0); actions.addView(refresh,half);
+        LinearLayout.LayoutParams half2=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        half2.setMargins(dp(4),dp(8),0,0); actions.addView(remove,half2);
+        card.addView(actions);
+        return card;
+    }
+    void renderSavedTrack(){
+        final LinearLayout box=savedTrackBox;
+        if(box==null||!"track".equals(screen)) return;
+        List<String[]> saved=savedOrders();
+        box.removeAllViews();
+        if(saved.isEmpty()){
+            box.addView(tv("Wala pa kay saved order. Pag-order nimo, automatic ma-save diri. "+
+                "Pwede pud nimo i-track manually sa ubos.",15,false,GRAY),mw(6,6));
+            return;
+        }
+        for(String[] o:saved){
+            final String on=o[0], ph=o[1];
+            final LinearLayout slot=col();
+            slot.addView(tv(on+" — checking status…",15,false,GRAY),mw(10,0));
+            box.addView(slot);
+            try{
+                JSONObject b=new JSONObject();
+                b.put("p_order_number",on); b.put("p_phone",ph);
+                api("POST","/rest/v1/rpc/botsilog_track_order",b,false,new Cb(){
+                    public void ok(String resp){
+                        if(savedTrackBox!=box) return; // screen rebuilt meanwhile
+                        slot.removeAllViews();
+                        if(resp==null||resp.trim().equals("null")||resp.trim().isEmpty()){
+                            slot.addView(tv(on+" — wala na nakit-an ni nga order.",15,true,RED),mw(10,4));
+                            Button remove=btn("✕ Remove saved order",Color.WHITE,RED);
+                            remove.setOnClickListener(v->removeSavedOrder(on,ph));
+                            slot.addView(remove); return;
+                        }
+                        try{ slot.addView(trackCard(new JSONObject(resp),on,ph),mw(12,0)); }
+                        catch(Exception e){ slot.addView(tv("Dili mabasa ang tubag.",15,true,RED),mw(10,0)); }
+                    }
+                    public void err(String m){
+                        if(savedTrackBox!=box) return;
+                        slot.removeAllViews();
+                        slot.addView(tv(on+" — "+m,15,true,RED),mw(10,4));
+                        Button refresh=btn("⟳ Refresh status",Color.WHITE,INK);
+                        refresh.setOnClickListener(v->renderSavedTrack());
+                        slot.addView(refresh);
+                    }
+                });
+            }catch(Exception e){ slot.removeAllViews();
+                slot.addView(tv(on+" — "+e.getMessage(),15,true,RED),mw(10,0)); }
+        }
+    }
     void showTrack(){ showTrack("",""); }
     void showTrack(String preOrder,String prePhone){
         screen="track";
         LinearLayout body=screenRoot("Track order");
+        body.addView(tv("Imong last order ma-save diri — balik lang bisag kanus-a, "+
+            "makita nimo kung Ready na. Auto-refresh kada 15 seconds samtang abli ni.",
+            14,false,GRAY),mw(2,4));
+        savedTrackBox=col(); body.addView(savedTrackBox);
+        Button refreshAll=btn("⟳ Refresh status",ORANGE,Color.WHITE);
+        refreshAll.setOnClickListener(v->renderSavedTrack());
+        body.addView(refreshAll,mw(12,4));
+        body.addView(tv("Track another order",18,true,INK),mw(16,2));
         EditText order=input("Order number (e.g. ORD-000001)",InputType.TYPE_CLASS_TEXT);
         order.setText(preOrder); body.addView(order);
         EditText phone=input("Mobile number",InputType.TYPE_CLASS_PHONE);
         phone.setText(prePhone); body.addView(phone);
-        LinearLayout result=col(); 
+        LinearLayout result=col();
         Button check=btn("Check status",ORANGE,Color.WHITE);
         check.setOnClickListener(v->{
+            final String on=order.getText().toString().trim();
+            final String ph=phone.getText().toString().trim();
+            if(on.isEmpty()||ph.isEmpty()){
+                result.removeAllViews();
+                result.addView(tv("Palihug isulod ang order number + mobile number.",15,true,RED));
+                return;
+            }
             result.removeAllViews();
             result.addView(tv("Checking…",15,false,GRAY));
             try{
                 JSONObject b=new JSONObject();
-                b.put("p_order_number",order.getText().toString().trim());
-                b.put("p_phone",phone.getText().toString().trim());
+                b.put("p_order_number",on); b.put("p_phone",ph);
                 api("POST","/rest/v1/rpc/botsilog_track_order",b,false,new Cb(){
                     public void ok(String resp){
                         result.removeAllViews();
@@ -1343,25 +1502,13 @@ public class MainActivity extends Activity {
                             result.addView(tv("Walay order nakit-an ana nga number + mobile. Palihug check balik.",15,true,RED));
                             return;
                         }
-                        try{
-                            JSONObject r=new JSONObject(resp);
-                            LinearLayout card=col();
-                            card.setBackground(bg(GLASS,22,ORANGE,2)); card.setElevation(dp(8));
-                            card.setPadding(dp(16),dp(14),dp(16),dp(14));
-                            card.addView(tv(r.optString("order_number")+"  ·  "+r.optString("status"),19,true,INK));
-                            JSONArray items=r.optJSONArray("items");
-                            if(items!=null) for(int i=0;i<items.length();i++){
-                                JSONObject it=items.optJSONObject(i);
-                                card.addView(tv(it.optInt("quantity")+" × "+it.optString("product_name")+
-                                    " — "+peso(it.optLong("unit_price_cents")*it.optInt("quantity")),15,false,INK));
-                            }
-                            card.addView(tv("Total "+peso(r.optLong("total_cents"))+
-                                " · Paid "+peso(r.optLong("paid_cents"))+
-                                " · Balance "+peso(r.optLong("balance_cents")),16,true,ORANGE),mw(8,4));
-                            card.addView(tv(r.optString("fulfillment")+" · preferred payment: "+
-                                r.optString("preferred_payment"),13,false,GRAY));
-                            result.addView(card,mw(12,0));
-                        }catch(Exception e){ result.addView(tv("Dili mabasa ang tubag.",15,true,RED)); }
+                        String found=on;
+                        try{ found=new JSONObject(resp).optString("order_number",on); }
+                        catch(Exception ignored){}
+                        saveOrderForTracking(found,ph);
+                        result.addView(tv("✅ Na-save! Makita nimo ni pirme diri sa Track bisag mo-exit ka.",
+                            15,true,GREEN));
+                        renderSavedTrack();
                     }
                     public void err(String m){ result.removeAllViews();
                         result.addView(tv(m,15,true,RED)); }
@@ -1372,6 +1519,9 @@ public class MainActivity extends Activity {
         body.addView(result);
         Button back=btn("Back to menu",Color.WHITE,INK);
         back.setOnClickListener(v->showShop()); body.addView(back,mw(16,0));
+        renderSavedTrack();
+        ui.removeCallbacks(trackPollRunnable);
+        ui.postDelayed(trackPollRunnable,15000);
     }
 
     /* ------------------------------------------------------------- staff */
@@ -1387,7 +1537,10 @@ public class MainActivity extends Activity {
         LinearLayout body=screenRoot("Staff sign in");
         body.addView(tv("Para sa Botsilog staff lang.",14,false,GRAY),mw(4,10));
         EditText email=input("Email",InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        email.setText("drewcabs17+botsilog@gmail.com"); body.addView(email);
+        // Only prefill if this device previously signed in successfully;
+        // never show the staff email to signed-out visitors/customers.
+        email.setText(getSharedPreferences("botsilog",MODE_PRIVATE)
+            .getString("staff_email","")); body.addView(email);
         EditText password=input("Password",
             InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         body.addView(password);
@@ -1415,7 +1568,8 @@ public class MainActivity extends Activity {
                         if(code>=200&&code<300&&r.has("access_token")){
                             accessToken=r.optString("access_token");
                             getSharedPreferences("botsilog",MODE_PRIVATE).edit()
-                                .putString("access_token",accessToken).apply();
+                                .putString("access_token",accessToken)
+                                .putString("staff_email",email.getText().toString().trim()).apply();
                             PushRegistration.requestRegistration(MainActivity.this);
                             PushRegistration.syncIfStaff(MainActivity.this);
                             ui.post(()->{ fetchPendingCount(); showAdmin(); });
