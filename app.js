@@ -1392,7 +1392,7 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v4.7… 📲', 4500);
+    toast('Downloading Botsilog Native App v4.8… 📲', 4500);
     fetch('botsilog-apk.js?v=42&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
       .then(function (txt) {
@@ -1403,9 +1403,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v4.7.apk';
+        link.href = url; link.download = 'Botsilog-v4.8.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v4.7 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v4.8 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });

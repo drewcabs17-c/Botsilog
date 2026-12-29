@@ -225,12 +225,39 @@ public class MainActivity extends Activity {
             v.setAutoSizeTextTypeUniformWithConfiguration(minSp,maxSp,1,TypedValue.COMPLEX_UNIT_SP);
     }
     TextView newPill(){
-        TextView pill=tv("NEW!",10,true,Color.WHITE);
+        TextView pill=tv("NEW!",9,true,Color.WHITE);
         pill.setGravity(Gravity.CENTER); pill.setSingleLine(true); pill.setIncludeFontPadding(false);
-        pill.setMinWidth(dp(50)); pill.setMinimumHeight(dp(22));
+        pill.setMinWidth(dp(44)); pill.setMinimumHeight(dp(20));
         pill.setBackground(grad(Color.parseColor("#22C55E"),GREEN,11));
-        pill.setPadding(dp(8),dp(3),dp(8),dp(3)); pill.setElevation(dp(2));
+        pill.setPadding(dp(7),dp(2),dp(7),dp(2)); pill.setElevation(dp(4)); pill.setRotation(-6f);
         return pill;
+    }
+
+    // Drew v4.8: NEW! sticker overlay above the name, gentle pop/wiggle loop.
+    void animateNewPill(final TextView pill){
+        pill.postDelayed(new Runnable(){ public void run(){
+            if(!pill.isAttachedToWindow()) return;
+            pill.animate().scaleX(1.16f).scaleY(1.16f).rotation(-1f).setDuration(240)
+              .withEndAction(()->pill.animate().scaleX(1f).scaleY(1f).rotation(-6f)
+                .setDuration(300).withEndAction(()->animateNewPill(pill)).start()).start();
+        }},2400);
+    }
+    // Wrap a name view so NEW! overlays above its top-left, taking no layout space.
+    FrameLayout nameWithNew(TextView name,boolean isNew,int topPadDp){
+        FrameLayout wrap=new FrameLayout(this);
+        wrap.setClipChildren(false); wrap.setClipToPadding(false);
+        name.setPadding(0,dp(topPadDp),0,0);
+        wrap.addView(name,new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        if(isNew){
+            TextView pill=newPill();
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity=Gravity.TOP|Gravity.START;
+            lp.setMargins(-dp(3),0,0,0); pill.setLayoutParams(lp);
+            wrap.addView(pill); animateNewPill(pill);
+        }
+        return wrap;
     }
     void compactBtn(Button b){
         b.setSingleLine(true); b.setMinWidth(0); b.setMinimumWidth(0);
@@ -857,14 +884,13 @@ public class MainActivity extends Activity {
             TextView em=tv(catEmoji(p.optString("category")),34,false,INK);
             card.addView(em);
             TextView nm=tv(p.optString("name"),15,true,INK);
-            nm.setMaxLines(2); card.addView(nm,mw(8,2));
+            nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p),9),mw(8,2));
             card.addView(tv(p.optString("category"),12,false,GRAY));
             LinearLayout pr=row();
             TextView price=tv(peso(p.optLong("price_cents")),16,true,ORANGE);
             price.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             autoFit(price,12,16);
             pr.addView(price);
-            if(isNew(p)) pr.addView(newPill());
             card.addView(pr,mw(8,0));
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(dp(168),ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.setMargins(dp(4),dp(2),dp(4),dp(10)); card.setLayoutParams(clp);
@@ -958,7 +984,7 @@ public class MainActivity extends Activity {
         card.setBackground(ripple(bg(Color.WHITE,20,Color.parseColor("#FED7AA"),1),
             Color.argb(45,234,88,12)));
         card.setElevation(dp(6));
-        card.setPadding(dp(14),dp(12),dp(12),dp(12));
+        card.setPadding(dp(14),dp(12),dp(12),dp(12)); card.setClipChildren(false); card.setClipToPadding(false);
         card.setMinimumHeight(dp(76));
         if(variant){
             LinearLayout.LayoutParams vlp=new LinearLayout.LayoutParams(
@@ -974,19 +1000,9 @@ public class MainActivity extends Activity {
         LinearLayout main=col();
         LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
         mlp.setMargins(dp(12),0,dp(8),0); main.setLayoutParams(mlp);
-        LinearLayout nameRow=row(); nameRow.setClipToPadding(false); nameRow.setClipChildren(false);
         TextView name=tv(label,16,true,INK);
         name.setMaxLines(3);
-        name.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
-        nameRow.addView(name);
-        if(isNew(p)){
-            TextView pill=newPill();
-            LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-            nlp.setMargins(dp(8),dp(1),0,0); pill.setLayoutParams(nlp);
-            nameRow.addView(pill);
-        }
-        main.addView(nameRow);
+        main.addView(nameWithNew(name,isNew(p),9));
         List<String> ch=choicesFor(p);
         if(stock<=0) main.addView(tv("Sold out",12,true,RED));
         else if(stock<=5) main.addView(tv("Only "+stock+" left",12,true,ORANGE));

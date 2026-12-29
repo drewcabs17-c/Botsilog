@@ -1190,3 +1190,25 @@ html.app-mobile .menu-row,html.app-mobile .cat-popup-rows .menu-row{
     grid-template-columns:minmax(0,auto) minmax(10px,1fr) 88px 28px!important;
     column-gap:7px!important}
 }
+
+/* ---- v44 (Drew): NEW! badge = animated sticker ABOVE the name text.
+   Absolute overlay: takes no layout space, so name/dots/price/+ alignment
+   is identical with or without NEW. Slight overlap of the name's top edge
+   is intended. Gentle pop/wiggle loop, mostly at rest. ---- */
+.menu-row,.cat-popup-rows .menu-row{overflow:visible!important;padding-top:14px!important}
+.menu-main,.menu-name{overflow:visible!important}
+.menu-name{position:relative!important}
+.menu-name .new-badge{position:absolute!important;top:-13px;left:-3px;z-index:3;
+  margin:0!important;min-width:0!important;pointer-events:none;
+  font-size:clamp(.5rem,.58em,.68rem)!important;line-height:1.3!important;
+  padding:.14em .55em!important;border:1.5px solid #fff;border-radius:999px;
+  box-shadow:0 2px 6px rgba(21,128,61,.45);
+  transform:rotate(-6deg);transform-origin:20% 100%;
+  animation:newSticker 3s ease-in-out infinite}
+@keyframes newSticker{
+  0%,72%,100%{transform:rotate(-6deg) scale(1)}
+  78%{transform:rotate(-1deg) scale(1.16)}
+  84%{transform:rotate(-9deg) scale(1.08)}
+  90%{transform:rotate(-4deg) scale(1.12)}
+  96%{transform:rotate(-6deg) scale(1)}}
+@media (prefers-reduced-motion: reduce){.menu-name .new-badge{animation:none}}
