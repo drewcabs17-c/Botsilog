@@ -464,14 +464,19 @@ public class MainActivity extends Activity {
             item.setMinimumHeight(dp(52));
             TextView icon=tv(t[1],20,true,active?ORANGE:GRAY);
             icon.setGravity(Gravity.CENTER);
-            if(active){ icon.setBackground(bg(Color.parseColor("#FFEDD5"),16,Color.parseColor("#FFEDD5"),0));
-                icon.setPadding(dp(16),dp(1),dp(16),dp(1)); }
+            icon.setIncludeFontPadding(false);
+            // FIXED icon bounds on every tab, active or not: the active pill
+            // is just a background inside the same 56x30dp box, so nothing
+            // (icon, star, badge) ever shifts when switching screens.
+            icon.setPadding(0,0,0,0);
+            icon.setBackground(active
+                ? bg(Color.parseColor("#FFEDD5"),16,Color.parseColor("#FFEDD5"),0)
+                : bg(Color.TRANSPARENT,16,Color.TRANSPARENT,0));
+            FrameLayout wrap=new FrameLayout(this);
+            wrap.setClipToPadding(false); wrap.setClipChildren(false);
+            wrap.addView(icon,new FrameLayout.LayoutParams(dp(56),dp(30),Gravity.CENTER));
             if("Staff".equals(t[0])){
-                // Icon + red Pending-count badge overlay (hidden at 0).
-                FrameLayout wrap=new FrameLayout(this);
-                wrap.setClipToPadding(false); wrap.setClipChildren(false);
-                wrap.addView(icon,new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER));
+                // Red Pending-count badge overlaying the star itself.
                 stopBadgePulse();
                 staffBadge=tv("",10,true,Color.WHITE);
                 staffBadge.setGravity(Gravity.CENTER); staffBadge.setSingleLine(true);
@@ -482,13 +487,14 @@ public class MainActivity extends Activity {
                 staffBadge.setElevation(dp(4));
                 FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,dp(18),Gravity.TOP|Gravity.START);
-                // Overlay the star itself (left-top of the glyph): active icon
-                // has 16dp side padding, so shift right to stay on the glyph.
-                blp.setMargins(dp(active?15:-1),-dp(5),0,0);
+                // One FIXED offset overlaying the star's left-top. The icon
+                // box is identical active/inactive, so the badge pixel
+                // position is the same on Home/Menu/Track/Staff.
+                blp.setMargins(dp(9),-dp(5),0,0);
                 wrap.addView(staffBadge,blp);
-                item.addView(wrap);
+                item.addView(wrap,new LinearLayout.LayoutParams(dp(56),dp(30)));
                 updateStaffBadge();
-            }else item.addView(icon);
+            }else item.addView(wrap,new LinearLayout.LayoutParams(dp(56),dp(30)));
             String label=t[0];
             if("Menu".equals(label)&&cartCount()>0) label="Menu ("+cartCount()+")";
             TextView lab=tv(label,12,true,active?ORANGE:GRAY);
