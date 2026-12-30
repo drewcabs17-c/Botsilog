@@ -15,6 +15,15 @@ import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.media.ExifInterface;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -61,9 +70,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation;
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter;
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -159,6 +173,13 @@ public class MainActivity extends Activity {
         }
     };
     MediaPlayer chimePlayer;
+    // v5.2 menu photos
+    static final int REQ_PHOTO=7701;
+    Bitmap pendingPhotoOriginal=null, pendingPhotoPolished=null;
+    boolean pendingPhotoRemove=false, pendingUsePolished=true;
+    TextView photoStatusView; ImageView photoOrigPreview, photoPolPreview, photoCurrentPreview;
+    LinearLayout photoChoiceBox;
+    final java.util.Map<String,Bitmap> imageCache=new java.util.HashMap<>();
     static final String[] ADMIN_TABS={"Orders","Products","Customers","Stats"};
     static final String[] ADMIN_ICONS={"🧾","🍳","👥","📊"};
     String statsText="";
@@ -200,6 +221,10 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent); setIntent(intent);
         if(intent!=null&&intent.getBooleanExtra("open_staff",false)) showStaff();
+    }
+    @Override protected void onActivityResult(int req,int res,Intent data){
+        super.onActivityResult(req,res,data);
+        if(req==REQ_PHOTO&&res==RESULT_OK&&data!=null&&data.getData()!=null) processPickedPhoto(data.getData());
     }
     @Override public void onBackPressed(){
         if("shop".equals(screen)&&homeMode) super.onBackPressed();
@@ -889,8 +914,7 @@ public class MainActivity extends Activity {
             card.setElevation(dp(7)); card.setClipChildren(false); card.setClipToPadding(false);
             card.setPadding(dp(14),dp(14),dp(14),dp(14));
             card.setMinimumWidth(dp(168)); card.setMinimumHeight(dp(150));
-            TextView em=tv(catEmoji(p.optString("category")),34,false,INK);
-            card.addView(em);
+            card.addView(productThumb(p,72,34));
             TextView nm=tv(p.optString("name"),NEW_NAME_TEXT_SP,true,INK);
             nm.setMaxLines(2); card.addView(nameWithNew(nm,isNew(p)),mw(0,2));
             card.addView(tv(p.optString("category"),12,false,GRAY));
@@ -999,12 +1023,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
             vlp.setMargins(dp(18),0,0,dp(10)); card.setLayoutParams(vlp);
         }
-        TextView circle=tv(catEmoji(p.optString("category")),26,false,INK);
-        circle.setGravity(Gravity.CENTER);
-        circle.setBackground(bg(Color.parseColor("#FFF7E8"),28,Color.parseColor("#FED7AA"),1));
-        circle.setLayoutParams(new LinearLayout.LayoutParams(dp(56),dp(56)));
-        circle.setPadding(0,dp(9),0,0);
-        card.addView(circle);
+        card.addView(productThumb(p,56,26));
         LinearLayout main=col();
         LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
         mlp.setMargins(dp(12),0,dp(8),0); main.setLayoutParams(mlp);
@@ -1047,6 +1066,12 @@ public class MainActivity extends Activity {
         hlp.gravity=Gravity.CENTER_HORIZONTAL; hlp.setMargins(0,0,0,dp(14));
         handle.setLayoutParams(hlp); form.addView(handle);
         form.addView(tv(catEmoji(p.optString("category"))+"  "+p.optString("category"),13,true,ORANGE));
+        if(!p.optString("image_url","").isEmpty()){
+            View photo=productThumb(p,190,54);
+            LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(dp(190),dp(190));
+            plp.gravity=Gravity.CENTER_HORIZONTAL; plp.setMargins(0,dp(8),0,dp(8));
+            photo.setLayoutParams(plp); form.addView(photo);
+        }
         form.addView(tv(p.optString("name"),22,true,INK));
         String desc=p.optString("description");
         if(!desc.isEmpty()) form.addView(tv(desc,14,false,GRAY));
@@ -2144,13 +2169,21 @@ public class MainActivity extends Activity {
             // v5.0 (Drew): small NEW! sticker above the name, same size/
             // style/animation as Menu tab. (Old standalone pill stretched
             // MATCH_PARENT across the whole admin card.)
-            card.addView(nameWithNew(tv(p.optString("name")+"  ·  "+p.optString("category")+
+            LinearLayout adminHead=row();
+            adminHead.addView(productThumb(p,54,26));
+            LinearLayout adminNameCol=col();
+            LinearLayout.LayoutParams ancLp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            ancLp.setMargins(dp(10),0,0,0); adminNameCol.setLayoutParams(ancLp);
+            adminNameCol.setClipChildren(false); adminNameCol.setClipToPadding(false);
+            adminNameCol.addView(nameWithNew(tv(p.optString("name")+"  ·  "+p.optString("category")+
                 (p.optBoolean("active")?"":"  · Inactive"),NEW_NAME_TEXT_SP,true,INK),isNew(p)));
+            adminHead.addView(adminNameCol);
+            card.addView(adminHead);
             card.addView(tv(peso(p.optLong("price_cents"))+" · Stock "+p.optInt("stock")+
                 " · "+p.optString("sku"),13,false,GRAY));
             java.util.List<String> ch=choicesFor(p);
             if(!ch.isEmpty()) card.addView(tv("Flavors/choice: "+String.join(", ",ch),13,false,GRAY));
-            card.addView(tv("Tap to edit / flavors / NEW! / delete",12,false,GRAY));
+            card.addView(tv("Tap to edit / photo 📸 / flavors / NEW! / delete",12,false,GRAY));
             card.setOnClickListener(v->openProductForm(p));
             adminContent.addView(card,mw(8,0));
         }
@@ -2184,6 +2217,63 @@ public class MainActivity extends Activity {
         if(!isNew) flavors.setText(String.join(", ",choicesFor(p)));
         form.addView(flavors);
         form.addView(tv("Example: BangBang, Buffalo, Garlic Parmesan",12,false,GRAY));
+        // v5.2 menu photo: upload -> auto polish + ML Kit background removal
+        pendingPhotoOriginal=null; pendingPhotoPolished=null; pendingPhotoRemove=false; pendingUsePolished=true;
+        form.addView(tv("📸 Menu photo — auto professional polish + remove background",15,true,INK),mw(10,4));
+        photoCurrentPreview=new ImageView(this);
+        photoCurrentPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photoCurrentPreview.setLayoutParams(new LinearLayout.LayoutParams(dp(110),dp(110)));
+        photoCurrentPreview.setBackground(bg(Color.parseColor("#FFF7E8"),16,Color.parseColor("#FED7AA"),1));
+        photoCurrentPreview.setClipToOutline(true);
+        if(!isNew&&!p.optString("image_url","").isEmpty()){
+            loadImageInto(p.optString("image_url"),photoCurrentPreview);
+            form.addView(photoCurrentPreview,mw(4,4));
+        }
+        Button uploadPhoto=btn("📸 Upload / change photo",ORANGE,Color.WHITE);
+        uploadPhoto.setOnClickListener(v->{
+            Intent pick=new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("image/*"); pick.addCategory(Intent.CATEGORY_OPENABLE);
+            try{ startActivityForResult(Intent.createChooser(pick,"Pilia ang menu photo"),REQ_PHOTO); }
+            catch(Exception e){ toast("Walay gallery app nakit-an."); }
+        });
+        form.addView(uploadPhoto,mw(4,4));
+        photoStatusView=tv(isNew?"Photo ma-save pag Add product.":"Photo ma-save pag Save product.",13,false,GRAY);
+        form.addView(photoStatusView,mw(2,4));
+        photoChoiceBox=col(); photoChoiceBox.setVisibility(View.GONE);
+        LinearLayout previewRow=row();
+        LinearLayout polCol=col();
+        photoPolPreview=new ImageView(this); photoPolPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photoPolPreview.setLayoutParams(new LinearLayout.LayoutParams(dp(130),dp(130)));
+        photoPolPreview.setBackground(bg(Color.parseColor("#FFF7E8"),16,Color.parseColor("#FED7AA"),1));
+        photoPolPreview.setClipToOutline(true);
+        polCol.addView(photoPolPreview); polCol.addView(tv("✨ Polished",14,true,GREEN));
+        LinearLayout origCol=col();
+        photoOrigPreview=new ImageView(this); photoOrigPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photoOrigPreview.setLayoutParams(new LinearLayout.LayoutParams(dp(130),dp(130)));
+        photoOrigPreview.setBackground(bg(Color.parseColor("#FFF7E8"),16,Color.parseColor("#FED7AA"),1));
+        photoOrigPreview.setClipToOutline(true);
+        origCol.addView(photoOrigPreview); origCol.addView(tv("Original enhanced",14,true,INK));
+        previewRow.addView(polCol);
+        LinearLayout.LayoutParams ocLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        ocLp.setMargins(dp(14),0,0,0); origCol.setLayoutParams(ocLp);
+        previewRow.addView(origCol);
+        photoChoiceBox.addView(previewRow);
+        RadioGroup photoChoice=new RadioGroup(this); photoChoice.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton usePolished=new RadioButton(this); usePolished.setText("Use Polished ✨"); usePolished.setChecked(true);
+        RadioButton useOriginal=new RadioButton(this); useOriginal.setText("Use Original");
+        photoChoice.addView(usePolished); photoChoice.addView(useOriginal);
+        photoChoice.setOnCheckedChangeListener((g,checkedId)->pendingUsePolished=(checkedId==usePolished.getId()));
+        photoChoiceBox.addView(photoChoice);
+        form.addView(photoChoiceBox,mw(4,6));
+        if(!isNew&&!p.optString("image_url","").isEmpty()){
+            Button removePhoto=btn("Remove photo",Color.WHITE,RED);
+            removePhoto.setOnClickListener(v->{
+                pendingPhotoRemove=true; pendingPhotoOriginal=null; pendingPhotoPolished=null;
+                photoCurrentPreview.setVisibility(View.GONE); photoChoiceBox.setVisibility(View.GONE);
+                photoStatusView.setText("Photo tangtangon pag Save product.");
+            });
+            form.addView(removePhoto,mw(2,6));
+        }
         LinearLayout newRow=row();
         newRow.addView(tv("NEW! badge  ",15,true,INK));
         Switch newSwitch=new Switch(this); newSwitch.setChecked(!isNew&&isNew(p));
@@ -2221,13 +2311,15 @@ public class MainActivity extends Activity {
                     int maxSort=0;
                     for(JSONObject q:adminProducts) maxSort=Math.max(maxSort,q.optInt("sort_order"));
                     b.put("sort_order",maxSort+1);
+                    final String newId=java.util.UUID.randomUUID().toString();
+                    b.put("id",newId);
                     api("POST","/rest/v1/botsilog_products",b,true,new Cb(){
-                        public void ok(String r){ toast("Product added 🎉"); dialog.dismiss(); loadAdmin(true); }
+                        public void ok(String r){ finishProductSave(newId,"Product added 🎉",dialog); }
                         public void err(String m){ err.setText(m); }
                     });
                 }else{
                     api("PATCH","/rest/v1/botsilog_products?id=eq."+p.optString("id"),b,true,new Cb(){
-                        public void ok(String r){ toast("Product saved"); dialog.dismiss(); loadAdmin(true); }
+                        public void ok(String r){ finishProductSave(p.optString("id"),"Product saved",dialog); }
                         public void err(String m){ err.setText(m); }
                     });
                 }
@@ -2240,6 +2332,234 @@ public class MainActivity extends Activity {
                     public void ok(String r){ toast("Product deleted"); dialog.dismiss(); loadAdmin(true); }
                     public void err(String m){ toast(m); }
                 })).setNegativeButton("Cancel",null).show());
+    }
+
+    /* ------------------------------------------------ menu photos (v5.2)
+       Staff upload -> auto professional polish on-device: center-crop
+       square, brightness/contrast/saturation, ML Kit subject
+       segmentation (free, unbundled model via Google Play services,
+       ~200KB app size) removes the background, composited on a clean
+       cream/orange Botsilog gradient with soft shadow. Staff picks
+       Original (enhanced) vs Polished. Stored in Supabase Storage
+       bucket botsilog-images; URL in botsilog_products.image_url.
+       Before botsilog-image-setup.sql is run, upload fails gracefully
+       with a friendly setup message; menu keeps working. */
+    View productThumb(JSONObject p,int sizeDp,int emojiSp){
+        FrameLayout box=new FrameLayout(this);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        box.setBackground(bg(Color.parseColor("#FFF7E8"),Math.min(20,sizeDp/3),Color.parseColor("#FED7AA"),1));
+        box.setClipToOutline(true);
+        String url=p==null?"":p.optString("image_url","");
+        if(url.isEmpty()){
+            TextView em=tv(catEmoji(p==null?"":p.optString("category")),emojiSp,false,INK);
+            em.setGravity(Gravity.CENTER);
+            box.addView(em,new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        }else{
+            ImageView iv=new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            box.addView(iv,new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+            loadImageInto(url,iv);
+        }
+        return box;
+    }
+    void loadImageInto(final String url,final ImageView iv){
+        Bitmap cached=imageCache.get(url);
+        if(cached!=null){ iv.setImageBitmap(cached); return; }
+        io.execute(()->{
+            try{
+                HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+                c.setConnectTimeout(12000); c.setReadTimeout(15000);
+                Bitmap bmp=BitmapFactory.decodeStream(c.getInputStream());
+                c.disconnect();
+                if(bmp!=null){ imageCache.put(url,bmp); ui.post(()->iv.setImageBitmap(bmp)); }
+            }catch(Exception ignored){ /* placeholder background stays */ }
+        });
+    }
+    void setPhotoStatus(String msg){ if(photoStatusView!=null) ui.post(()->photoStatusView.setText(msg)); }
+    void processPickedPhoto(final Uri uri){
+        setPhotoStatus("✨ Polishing photo… enhance + crop");
+        io.execute(()->{
+            try{
+                Bitmap raw=decodePicked(uri);
+                if(raw==null) throw new Exception("decode");
+                final Bitmap enhanced=enhanceSquare(raw);
+                pendingPhotoOriginal=enhanced; pendingPhotoRemove=false;
+                ui.post(()->{
+                    if(photoOrigPreview!=null) photoOrigPreview.setImageBitmap(enhanced);
+                    if(photoChoiceBox!=null) photoChoiceBox.setVisibility(View.VISIBLE);
+                });
+                setPhotoStatus("✨ Removing background… first time may download the free ML Kit model via Play services");
+                segmentForeground(raw,new Cb(){
+                    public void ok(String ignored){}
+                    public void err(String m){}
+                },enhanced);
+            }catch(Exception e){
+                setPhotoStatus("⚠️ Dili mabasa ang photo. Sulayi lain nga picture.");
+            }
+        });
+    }
+    Bitmap decodePicked(Uri uri) throws Exception{
+        BitmapFactory.Options bounds=new BitmapFactory.Options();
+        bounds.inJustDecodeBounds=true;
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+            BitmapFactory.decodeStream(in,null,bounds);
+        }
+        int sample=1;
+        while(bounds.outWidth/sample>1400||bounds.outHeight/sample>1400) sample*=2;
+        BitmapFactory.Options opts=new BitmapFactory.Options();
+        opts.inSampleSize=sample;
+        Bitmap bmp;
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+            bmp=BitmapFactory.decodeStream(in,null,opts);
+        }
+        if(bmp==null) return null;
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+            ExifInterface exif=new ExifInterface(in);
+            int o=exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL);
+            int deg=o==ExifInterface.ORIENTATION_ROTATE_90?90:o==ExifInterface.ORIENTATION_ROTATE_180?180:
+                o==ExifInterface.ORIENTATION_ROTATE_270?270:0;
+            if(deg!=0){
+                Matrix m=new Matrix(); m.postRotate(deg);
+                bmp=Bitmap.createBitmap(bmp,0,0,bmp.getWidth(),bmp.getHeight(),m,true);
+            }
+        }catch(Exception ignored){}
+        return bmp;
+    }
+    Bitmap enhanceSquare(Bitmap src){
+        int size=900;
+        int side=Math.min(src.getWidth(),src.getHeight());
+        Bitmap cropped=Bitmap.createBitmap(src,(src.getWidth()-side)/2,(src.getHeight()-side)/2,side,side);
+        Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(out);
+        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        ColorMatrix cm=new ColorMatrix();
+        cm.setSaturation(1.18f);
+        float contrast=1.08f, brightness=14f;
+        ColorMatrix cb=new ColorMatrix(new float[]{
+            contrast,0,0,0,brightness, 0,contrast,0,0,brightness,
+            0,0,contrast,0,brightness, 0,0,0,1,0});
+        cm.postConcat(cb);
+        paint.setColorFilter(new ColorMatrixColorFilter(cm));
+        canvas.drawBitmap(cropped,null,new RectF(0,0,size,size),paint);
+        return out;
+    }
+    void segmentForeground(final Bitmap raw,Cb ignored,final Bitmap enhanced){
+        try{
+            SubjectSegmenterOptions options=new SubjectSegmenterOptions.Builder()
+                .enableForegroundBitmap().build();
+            final SubjectSegmenter segmenter=SubjectSegmentation.getClient(options);
+            segmenter.process(InputImage.fromBitmap(raw,0))
+                .addOnSuccessListener(result->{
+                    Bitmap fg=result.getForegroundBitmap();
+                    if(fg==null){ photoPolishFallback(enhanced); segmenter.close(); return; }
+                    io.execute(()->{
+                        final Bitmap polished=compositePolished(fg);
+                        pendingPhotoPolished=polished;
+                        ui.post(()->{
+                            if(photoPolPreview!=null) photoPolPreview.setImageBitmap(polished);
+                            if(photoChoiceBox!=null) photoChoiceBox.setVisibility(View.VISIBLE);
+                        });
+                        setPhotoStatus("✅ Polished! Pilia Original or Polished, dayon Save product.");
+                        segmenter.close();
+                    });
+                })
+                .addOnFailureListener(e->{ photoPolishFallback(enhanced); segmenter.close(); });
+        }catch(Exception e){ photoPolishFallback(enhanced); }
+    }
+    void photoPolishFallback(Bitmap enhanced){
+        pendingPhotoPolished=enhanced;
+        ui.post(()->{
+            if(photoPolPreview!=null) photoPolPreview.setImageBitmap(enhanced);
+            if(photoChoiceBox!=null) photoChoiceBox.setVisibility(View.VISIBLE);
+        });
+        setPhotoStatus("⚠️ Background removal wala ni-work ani nga photo/device (model basin nag-download pa) — enhanced original ang gamiton. Pwede ra gihapon Save, or sulayi balik / sa website.");
+    }
+    Bitmap compositePolished(Bitmap fg){
+        int size=900;
+        Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(out);
+        Paint bgPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        bgPaint.setShader(new LinearGradient(0,0,size,size,
+            new int[]{Color.parseColor("#FFF7E8"),Color.parseColor("#FFE8C2"),Color.parseColor("#FDBA74")},
+            new float[]{0f,0.55f,1f},Shader.TileMode.CLAMP));
+        canvas.drawRect(0,0,size,size,bgPaint);
+        Paint glow=new Paint(Paint.ANTI_ALIAS_FLAG);
+        glow.setShader(new RadialGradient(size/2f,size*0.42f,size*0.62f,
+            Color.argb(215,255,255,255),Color.argb(0,255,255,255),Shader.TileMode.CLAMP));
+        canvas.drawRect(0,0,size,size,glow);
+        Paint shadow=new Paint(Paint.ANTI_ALIAS_FLAG);
+        shadow.setColor(Color.argb(70,124,45,18));
+        shadow.setMaskFilter(new android.graphics.BlurMaskFilter(28,android.graphics.BlurMaskFilter.Blur.NORMAL));
+        canvas.drawOval(new RectF(size*0.16f,size*0.805f,size*0.84f,size*0.915f),shadow);
+        float maxSide=size*0.88f;
+        float scale=Math.min(maxSide/fg.getWidth(),maxSide/fg.getHeight());
+        float w=fg.getWidth()*scale,h=fg.getHeight()*scale;
+        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        ColorMatrix cm=new ColorMatrix(); cm.setSaturation(1.16f);
+        float contrast=1.07f,brightness=12f;
+        cm.postConcat(new ColorMatrix(new float[]{
+            contrast,0,0,0,brightness, 0,contrast,0,0,brightness,
+            0,0,contrast,0,brightness, 0,0,0,1,0}));
+        paint.setColorFilter(new ColorMatrixColorFilter(cm));
+        float left=(size-w)/2f, top=(size-h)/2f-size*0.02f;
+        canvas.drawBitmap(fg,null,new RectF(left,top,left+w,top+h),paint);
+        return out;
+    }
+    void finishProductSave(final String productId,final String okMsg,final AlertDialog dialog){
+        final Bitmap chosen=pendingUsePolished&&pendingPhotoPolished!=null?pendingPhotoPolished:pendingPhotoOriginal;
+        if(pendingPhotoRemove){
+            try{
+                JSONObject b=new JSONObject(); b.put("image_url",JSONObject.NULL);
+                api("PATCH","/rest/v1/botsilog_products?id=eq."+productId,b,true,new Cb(){
+                    public void ok(String r){ toast(okMsg+" · photo removed"); dialog.dismiss(); loadAdmin(true); loadProducts(); }
+                    public void err(String m){ toast(okMsg+", pero photo wala natangtang: "+photoSetupHint(m)); dialog.dismiss(); loadAdmin(true); }
+                });
+            }catch(Exception e){ toast(okMsg); dialog.dismiss(); loadAdmin(true); }
+            return;
+        }
+        if(chosen==null){ toast(okMsg); dialog.dismiss(); loadAdmin(true); loadProducts(); return; }
+        setPhotoStatus("📤 Uploading polished photo…");
+        io.execute(()->{
+            try{
+                ByteArrayOutputStream baos=new ByteArrayOutputStream();
+                chosen.compress(Bitmap.CompressFormat.JPEG,88,baos);
+                String path=productId+"/"+System.currentTimeMillis()+".jpg";
+                HttpURLConnection c=(HttpURLConnection)new URL(
+                    SUPABASE_URL+"/storage/v1/object/botsilog-images/"+path).openConnection();
+                c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                c.setRequestProperty("apikey",ANON_KEY);
+                c.setRequestProperty("Authorization","Bearer "+(accessToken!=null?accessToken:ANON_KEY));
+                c.setRequestProperty("Content-Type","image/jpeg");
+                c.setRequestProperty("x-upsert","true");
+                c.setDoOutput(true);
+                try(OutputStream os=c.getOutputStream()){ os.write(baos.toByteArray()); }
+                int code=c.getResponseCode();
+                String text=readAll(code>=200&&code<300?c.getInputStream():c.getErrorStream());
+                c.disconnect();
+                if(code<200||code>=300) throw new Exception(text.isEmpty()?"upload failed "+code:text);
+                final String url=SUPABASE_URL+"/storage/v1/object/public/botsilog-images/"+path;
+                ui.post(()->{
+                    try{
+                        JSONObject b=new JSONObject(); b.put("image_url",url);
+                        api("PATCH","/rest/v1/botsilog_products?id=eq."+productId,b,true,new Cb(){
+                            public void ok(String r){ toast(okMsg+" + photo saved 📸"); dialog.dismiss(); loadAdmin(true); loadProducts(); }
+                            public void err(String m){ toast(okMsg+", pero photo wala: "+photoSetupHint(m)); dialog.dismiss(); loadAdmin(true); }
+                        });
+                    }catch(Exception e){ toast(okMsg); dialog.dismiss(); loadAdmin(true); }
+                });
+            }catch(final Exception e){
+                ui.post(()->{ toast(okMsg+", pero photo wala: "+photoSetupHint(e.getMessage()));
+                    dialog.dismiss(); loadAdmin(true); });
+            }
+        });
+    }
+    String photoSetupHint(String m){
+        String s=m==null?"":m;
+        if(s.toLowerCase(Locale.US).matches(".*(bucket|image_url|schema cache|column|not found|404).*"))
+            return "run botsilog-image-setup.sql once in Supabase SQL Editor, then upload again.";
+        return s;
     }
     void renderAdminCustomers(){
         if(adminCustomers.isEmpty()){ adminContent.addView(tv("Walay customers pa.",15,false,GRAY)); return; }

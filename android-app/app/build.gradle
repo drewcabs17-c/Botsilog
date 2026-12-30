@@ -11,8 +11,8 @@ android {
         applicationId "com.botsilog.app"
         minSdk 24
         targetSdk 34
-        versionCode 33
-        versionName "5.1"
+        versionCode 34
+        versionName "5.2"
     }
 
     signingConfigs {
@@ -46,4 +46,5 @@ android {
 dependencies {
     implementation platform('com.google.firebase:firebase-bom:35.3.0')
     implementation 'com.google.firebase:firebase-messaging'
+    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
 }

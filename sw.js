@@ -1,9 +1,9 @@
 /* Botsilog service worker: cache the app shell for fast repeat loads.
    API/database requests always go to the network. */
-const CACHE = 'botsilog-v47';
+const CACHE = 'botsilog-v48';
 const SHELL = [
-  './', 'index.html', 'styles.css?v=47', 'app.js?v=47', 'config.js?v=47', 'menu-data.js?v=47',
-  'manifest.webmanifest?v=47',
+  './', 'index.html', 'styles.css?v=48', 'app.js?v=48', 'config.js?v=48', 'menu-data.js?v=48',
+  'manifest.webmanifest?v=48',
   'icons/icon.svg', 'icons/maskable.svg'
 ];
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith('botsilog-apk.js')) return; // 530K APK: fetch on tap only, never cache
+  if (/botsilog-apk(-2)?\.js$/.test(url.pathname)) return; // 530K APK: fetch on tap only, never cache
   e.respondWith(
     fetch(e.request, { cache: 'no-store' })
       .then((res) => {

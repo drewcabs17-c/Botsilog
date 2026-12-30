@@ -218,6 +218,7 @@
     return '<article class="menu-row' + (displayLabel ? ' menu-row--variant' : '') + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
       '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
       (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
+      thumbHtml(p) +
       '<span class="menu-main"><span class="menu-name"><span class="menu-name-text">' + esc(displayLabel || p.name) + '</span>' +
       (isNewItem(p) ? '<span class="new-badge">NEW!</span>' : '') + '</span>' +
       (out ? '<span class="menu-desc sold">Sold out</span>' :
@@ -562,6 +563,9 @@
     if (!p) return;
     detail = { id: id, qty: 1 };
     $('detailCategory').textContent = p.category;
+    var dPhoto = $('detailPhoto'), dLogo = $('detailLogo');
+    if (dPhoto && p.image_url) { dPhoto.src = p.image_url; dPhoto.alt = p.name; dPhoto.hidden = false; if (dLogo) dLogo.hidden = true; }
+    else if (dPhoto) { dPhoto.hidden = true; dPhoto.removeAttribute('src'); if (dLogo) dLogo.hidden = false; }
     $('detailName').textContent = p.name;
     $('detailDescription').textContent = cleanDescription(p.description);
     $('detailPrice').textContent = formatPeso(p.price_cents);
@@ -1100,6 +1104,202 @@
       });
     });
   }
+
+  /* ------------------------------------------------ menu photos (v5.2)
+     Staff upload -> auto professional polish in the browser:
+     center-crop square, brightness/contrast/saturation/sharpen,
+     background removal (free @imgly ISNet model, dynamic-loaded ONLY
+     when staff uploads; customers never download it), composited on a
+     clean cream/orange Botsilog gradient with soft shadow. Staff picks
+     Original (enhanced) vs Polished. Stored in Supabase Storage bucket
+     botsilog-images; URL in botsilog_products.image_url. Before Drew
+     runs botsilog-image-setup.sql, upload fails gracefully with a
+     friendly setup message and the menu keeps working. */
+  var photoState = { originalBlob: null, polishedBlob: null, remove: false };
+  function catEmojiWeb(cat) {
+    return { 'Silog Meals': '🍳', 'Solo Meals': '🍜', 'Sides': '🥟',
+      'Add-ons': '🍚', 'Drinks': '🥤', 'Cold Desserts': '🍧' }[cat] || '🍽️';
+  }
+  function thumbHtml(p, cls) {
+    if (p && p.image_url) {
+      return '<span class="menu-thumb ' + (cls || '') + '"><img src="' + esc(p.image_url) +
+        '" alt="" loading="lazy" onerror="this.parentNode.classList.add(\'thumb-fallback\');this.remove()"></span>';
+    }
+    return '<span class="menu-thumb thumb-placeholder ' + (cls || '') + '" aria-hidden="true">' +
+      catEmojiWeb(p && p.category) + '</span>';
+  }
+  function setPhotoCurrent(url) {
+    photoState = { originalBlob: null, polishedBlob: null, remove: false };
+    var cur = $('pfPhotoCurrent'), choices = $('pfPhotoChoices'), status = $('pfPhotoStatus');
+    if (!cur) return;
+    if (url) { $('pfPhotoCurrentImg').src = url; cur.hidden = false; }
+    else cur.hidden = true;
+    if (choices) choices.hidden = true;
+    if (status) status.textContent = '';
+    var file = $('pfPhoto'); if (file) file.value = '';
+  }
+  function chosenPhotoBlob() {
+    if (!photoState.originalBlob && !photoState.polishedBlob) return null;
+    var sel = document.querySelector('input[name=pfPhotoChoice]:checked');
+    if (sel && sel.value === 'original') return photoState.originalBlob;
+    return photoState.polishedBlob || photoState.originalBlob;
+  }
+  function photoSetupHint(e) {
+    var m = String((e && e.message) || e || '');
+    if (/bucket|image_url|schema cache|column|not found|404/i.test(m)) {
+      return 'run botsilog-image-setup.sql once in Supabase SQL Editor, then upload again.';
+    }
+    return m;
+  }
+  function decodeImage(blob) {
+    if (window.createImageBitmap) {
+      return createImageBitmap(blob).catch(function () { return decodeImageFallback(blob); });
+    }
+    return decodeImageFallback(blob);
+  }
+  function decodeImageFallback(blob) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob), img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Dili mabasa ang photo.')); };
+      img.src = url;
+    });
+  }
+  function canvasBlob(canvas, quality) {
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (b) { resolve(b); }, 'image/jpeg', quality || 0.86);
+    });
+  }
+  function sharpen(ctx, size) {
+    try {
+      var img = ctx.getImageData(0, 0, size, size), src = img.data;
+      var out = ctx.createImageData(size, size), dst = out.data;
+      var k = [0, -0.6, 0, -0.6, 3.4, -0.6, 0, -0.6, 0];
+      for (var y = 0; y < size; y++) for (var x = 0; x < size; x++) {
+        var i = (y * size + x) * 4;
+        if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
+          dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; dst[i + 3] = 255; continue;
+        }
+        for (var c = 0; c < 3; c++) {
+          var v = 0, n = 0;
+          for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+            v += src[((y + dy) * size + (x + dx)) * 4 + c] * k[n++];
+          }
+          dst[i + c] = Math.max(0, Math.min(255, v));
+        }
+        dst[i + 3] = 255;
+      }
+      ctx.putImageData(out, 0, 0);
+    } catch (e) { /* sharpen is optional polish */ }
+  }
+  function enhanceSquare(file) {
+    return decodeImage(file).then(function (img) {
+      var size = 900, canvas = document.createElement('canvas');
+      canvas.width = size; canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      var side = Math.min(img.width, img.height);
+      var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      try { ctx.filter = 'brightness(1.06) contrast(1.08) saturate(1.18)'; } catch (e) {}
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      try { ctx.filter = 'none'; } catch (e) {}
+      sharpen(ctx, size);
+      return canvasBlob(canvas, 0.86);
+    });
+  }
+  function compositePolished(cutoutBlob) {
+    return decodeImage(cutoutBlob).then(function (img) {
+      var size = 900, canvas = document.createElement('canvas');
+      canvas.width = size; canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      var grad = ctx.createLinearGradient(0, 0, size, size);
+      grad.addColorStop(0, '#FFF7E8'); grad.addColorStop(0.55, '#FFE8C2'); grad.addColorStop(1, '#FDBA74');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+      var glow = ctx.createRadialGradient(size / 2, size * 0.42, 60, size / 2, size * 0.42, size * 0.62);
+      glow.addColorStop(0, 'rgba(255,255,255,0.85)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, size, size);
+      // soft ground shadow
+      ctx.save();
+      ctx.fillStyle = 'rgba(124,45,18,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(size / 2, size * 0.86, size * 0.34, size * 0.055, 0, 0, Math.PI * 2);
+      ctx.filter = 'blur(18px)'; ctx.fill(); ctx.restore();
+      var maxSide = size * 0.88;
+      var scale = Math.min(maxSide / img.width, maxSide / img.height);
+      var w = img.width * scale, h = img.height * scale;
+      try { ctx.filter = 'brightness(1.05) contrast(1.07) saturate(1.16)'; } catch (e) {}
+      ctx.drawImage(img, (size - w) / 2, (size - h) / 2 - size * 0.02, w, h);
+      try { ctx.filter = 'none'; } catch (e) {}
+      return canvasBlob(canvas, 0.88);
+    });
+  }
+  function removeBackgroundFree(file, onProgress) {
+    // Dynamic import: model (~44MB smallest ISNet quint8) downloads only
+    // on first staff upload, then browser-cached. No API key, no cost.
+    var timeout = new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('background removal timed out')); }, 240000);
+    });
+    var work = import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm')
+      .then(function (mod) {
+        var removeBackground = mod.removeBackground || mod.default;
+        if (!removeBackground) throw new Error('background removal unavailable');
+        return removeBackground(file, {
+          model: 'isnet_quint8',
+          output: { format: 'image/png', type: 'foreground' },
+          progress: function (key, current, total) {
+            if (onProgress && total > 0) onProgress(key, Math.round(current / total * 100));
+          }
+        });
+      });
+    return Promise.race([work, timeout]);
+  }
+  function onPhotoSelected(ev) {
+    var file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    var status = $('pfPhotoStatus');
+    photoState.remove = false;
+    status.textContent = '✨ Polishing photo… enhance + crop';
+    enhanceSquare(file).then(function (enhanced) {
+      photoState.originalBlob = enhanced;
+      $('pfPhotoOriginal').src = URL.createObjectURL(enhanced);
+      status.textContent = '✨ Removing background… first time downloads free model (~44 MB, cached after)';
+      return removeBackgroundFree(file, function (key, pct) {
+        status.textContent = '✨ Removing background… ' + key + ' ' + pct + '%';
+      }).then(function (cutout) {
+        return compositePolished(cutout);
+      }).then(function (polished) {
+        photoState.polishedBlob = polished;
+        $('pfPhotoPolished').src = URL.createObjectURL(polished);
+        status.textContent = '✅ Polished! Pilia Original or Polished, dayon Save product.';
+      }).catch(function () {
+        photoState.polishedBlob = enhanced;
+        $('pfPhotoPolished').src = URL.createObjectURL(enhanced);
+        status.textContent = '⚠️ Background removal wala ni-work ani nga photo/device — enhanced original ang gamiton. Pwede ra gihapon Save.';
+      });
+    }).then(function () {
+      $('pfPhotoChoices').hidden = false;
+      var polishedRadio = document.querySelector('input[name=pfPhotoChoice][value=polished]');
+      if (polishedRadio) polishedRadio.checked = true;
+    }).catch(function (e) {
+      status.textContent = '⚠️ ' + e.message;
+    });
+  }
+  function uploadProductPhoto(productId, blob) {
+    var path = productId + '/' + Date.now() + '.jpg';
+    var headers = {
+      'apikey': CFG.SUPABASE_ANON_KEY || '',
+      'Authorization': 'Bearer ' + ((state.session && state.session.access_token) || CFG.SUPABASE_ANON_KEY || ''),
+      'Content-Type': 'image/jpeg', 'x-upsert': 'true'
+    };
+    return fetch(CFG.SUPABASE_URL + '/storage/v1/object/botsilog-images/' + path, {
+      method: 'POST', headers: headers, body: blob
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) { throw new Error(t || ('upload failed ' + res.status)); });
+      }
+      return CFG.SUPABASE_URL + '/storage/v1/object/public/botsilog-images/' + path;
+    });
+  }
+
   function renderAdminProducts() {
     var q = $('productSearch').value.trim().toLowerCase();
     var list = state.admin.products.filter(function (p) {
@@ -1107,9 +1307,9 @@
     });
     $('productsList').innerHTML = list.map(function (p) {
       return '<div class="list-card"><div class="head row" style="justify-content:space-between">' +
-        '<div><strong>' + esc(p.name) + '</strong>' + (isNewItem(p) ? ' <span class="new-badge">NEW!</span>' : '') + ' <span class="badge">' + esc(p.category) + '</span>' +
+        '<div class="admin-product-main">' + thumbHtml(p, 'admin-thumb') + '<div><strong>' + esc(p.name) + '</strong>' + (isNewItem(p) ? ' <span class="new-badge">NEW!</span>' : '') + ' <span class="badge">' + esc(p.category) + '</span>' +
         (p.active ? '' : '<span class="badge">Inactive</span>') +
-        '<br><span class="muted small">' + esc(p.sku) + ' · ' + esc(cleanDescription(p.description)) + (choicesFor(p).length ? ' · Flavors/choice: ' + esc(choicesFor(p).join(', ')) : '') + '</span></div>' +
+        '<br><span class="muted small">' + esc(p.sku) + ' · ' + esc(cleanDescription(p.description)) + (choicesFor(p).length ? ' · Flavors/choice: ' + esc(choicesFor(p).join(', ')) : '') + '</span></div></div>' +
         '<div><strong>' + formatPeso(p.price_cents) + '</strong> · Stock ' + p.stock + '</div></div>' +
         '<div class="row" style="margin-top:10px"><button class="btn ghost small" data-edit-product="' + p.id + '">Edit</button>' +
         '<button class="btn danger small" data-del-product="' + p.id + '">Delete</button></div></div>';
@@ -1123,6 +1323,7 @@
         $('pfStock').value = p.stock; $('pfDescription').value = cleanDescription(p.description);
         $('pfFlavors').value = choicesFor(p).join(', '); $('pfNew').checked = isNewItem(p);
         $('pfActive').checked = !!p.active;
+        setPhotoCurrent(p.image_url || '');
         $('productFormTitle').textContent = 'Edit product';
         $('productForm').scrollIntoView({ behavior: 'smooth' });
       });
@@ -1145,14 +1346,33 @@
       stock: parseInt($('pfStock').value, 10), active: $('pfActive').checked
     };
     var id = $('pfId').value;
+    var chosen = chosenPhotoBlob();
     var req = id
-      ? sbFetch('/rest/v1/botsilog_products?id=eq.' + id, { method: 'PATCH', prefer: 'return=minimal', body: body })
-      : sbFetch('/rest/v1/botsilog_products', { method: 'POST', prefer: 'return=minimal', body: body });
-    req.then(function () { toast('Product saved'); resetProductForm(); loadAdmin(); })
+      ? sbFetch('/rest/v1/botsilog_products?id=eq.' + id, { method: 'PATCH', prefer: 'return=representation', body: body })
+      : sbFetch('/rest/v1/botsilog_products', { method: 'POST', prefer: 'return=representation', body: body });
+    req.then(function (rows) {
+      var savedId = id || (rows && rows[0] && rows[0].id);
+      var photoStep = Promise.resolve();
+      if (savedId && photoState.remove) {
+        photoStep = sbFetch('/rest/v1/botsilog_products?id=eq.' + savedId,
+          { method: 'PATCH', prefer: 'return=minimal', body: { image_url: null } });
+      } else if (savedId && chosen) {
+        photoStep = uploadProductPhoto(savedId, chosen).then(function (url) {
+          return sbFetch('/rest/v1/botsilog_products?id=eq.' + savedId,
+            { method: 'PATCH', prefer: 'return=minimal', body: { image_url: url } });
+        });
+      }
+      return photoStep.then(function () {
+        toast(chosen ? 'Product + photo saved 📸' : 'Product saved');
+      }).catch(function (e) {
+        toast('Product saved, pero photo wala: ' + photoSetupHint(e), 7000);
+      });
+    }).then(function () { resetProductForm(); loadAdmin(); loadProducts(); })
       .catch(function (e) { toast(e.message); });
   }
   function resetProductForm() {
     $('productForm').reset(); $('pfId').value = ''; $('pfActive').checked = true; $('pfNew').checked = false; $('pfFlavors').value = '';
+    setPhotoCurrent('');
     $('productFormTitle').textContent = 'Add product';
   }
   function renderCustomers() {
@@ -1334,6 +1554,12 @@
   $('customerSearch').addEventListener('input', renderCustomers);
   $('paymentSearch').addEventListener('input', renderPayments);
   $('productForm').addEventListener('submit', saveProduct);
+  if ($('pfPhoto')) $('pfPhoto').addEventListener('change', onPhotoSelected);
+  if ($('pfPhotoRemove')) $('pfPhotoRemove').addEventListener('click', function () {
+    photoState.remove = true; photoState.originalBlob = null; photoState.polishedBlob = null;
+    $('pfPhotoCurrent').hidden = true; $('pfPhotoChoices').hidden = true;
+    $('pfPhotoStatus').textContent = 'Photo will be removed when you tap Save product.';
+  });
   $('pfReset').addEventListener('click', resetProductForm);
   $('exportOrders').addEventListener('click', exportOrders);
   $('exportPayments').addEventListener('click', exportPayments);
@@ -1344,20 +1570,24 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v4.8… 📲', 4500);
-    fetch('botsilog-apk.js?v=42&t=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); })
-      .then(function (txt) {
-        var b64 = txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
+    toast('Downloading Botsilog Native App v5.2… 📲', 4500);
+    Promise.all(['botsilog-apk.js', 'botsilog-apk-2.js'].map(function (f) {
+        return fetch(f + '?v=48&t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); });
+      }))
+      .then(function (parts) {
+        var b64 = parts.map(function (txt) {
+          return txt.replace(/^[^"]*"/, '').replace(/";?\s*$/, '');
+        }).join('');
         var bin = atob(b64);
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v5.1.apk';
+        link.href = url; link.download = 'Botsilog-v5.2.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v4.8 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v5.2 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });

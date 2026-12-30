@@ -18,6 +18,7 @@ create table if not exists public.botsilog_products (
   stock       integer not null default 0 check (stock >= 0 and stock <= 1000000),
   active      boolean not null default true,
   sort_order  integer not null default 0,
+  image_url   text,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -452,3 +453,7 @@ $$;
 
 revoke all on function public.botsilog_delete_order(uuid) from public;
 grant execute on function public.botsilog_delete_order(uuid) to authenticated;
+
+-- Menu photos: also run botsilog-image-setup.sql once (storage bucket +
+-- policies). The alter below keeps older databases in sync on re-run.
+alter table public.botsilog_products add column if not exists image_url text;
