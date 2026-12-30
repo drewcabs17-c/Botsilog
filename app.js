@@ -60,6 +60,10 @@
     if (/Marinated \/ Breaded/.test(d)) return ['Marinated', 'Breaded'];
     return [];
   }
+  /* Silent refresh: stable signature of fetched data. If the signature
+     is unchanged, the poll must touch NOTHING in the DOM. */
+  function dataSig(value) { try { return JSON.stringify(value); } catch (e) { return String(value); } }
+  function sectionChanged(prevSig, value) { return prevSig !== dataSig(value); }
   function findNewOrders(knownIds, orders) {
     if (!knownIds) return [];
     return (orders || []).filter(function (o) { return !knownIds[o.id]; });
@@ -85,7 +89,7 @@
 
   // Exported for node-based verification tests.
   var api = { formatPeso: formatPeso, cartTotalCents: cartTotalCents, cartCount: cartCount,
-              validateCheckout: validateCheckout, choicesFor: choicesFor, findNewOrders: findNewOrders, groupInfo: groupInfo,
+              validateCheckout: validateCheckout, choicesFor: choicesFor, findNewOrders: findNewOrders, groupInfo: groupInfo, dataSig: dataSig, sectionChanged: sectionChanged,
               CATEGORIES: CATEGORIES, STATUSES: STATUSES };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
   if (typeof window !== 'undefined') { window.BotsilogTest = api; }
@@ -138,18 +142,26 @@
       });
     });
   }
+  var lastProductsSig = null;
+  function applyProducts(rows, live) {
+    var next = rows ? rows.filter(function (p) { return p.category !== 'More'; }) : state.products;
+    var sig = dataSig(next) + '|' + live;
+    if (sig === lastProductsSig) return false; // unchanged: touch nothing
+    lastProductsSig = sig;
+    state.products = next; state.live = live;
+    if ($('previewNotice').hidden !== live) $('previewNotice').hidden = live;
+    renderMenuSilent();
+    return true;
+  }
   function loadProducts() {
     if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY) { renderMenu(); return; }
     sbFetch('/rest/v1/botsilog_products?select=*&active=eq.true&order=sort_order.asc,name.asc')
       .then(function (rows) {
-        if (rows && rows.length) { state.products = rows.filter(function (p) { return p.category !== 'More'; }); state.live = true; }
-        $('previewNotice').hidden = state.live;
-        renderMenu();
+        if (rows && rows.length) applyProducts(rows, true);
+        else if (!state.live) { $('previewNotice').hidden = false; }
       })
       .catch(function () {
-        state.live = false;
-        $('previewNotice').hidden = false;
-        renderMenu();
+        if (state.live || lastProductsSig === null) applyProducts(null, false);
       });
   }
 
@@ -165,18 +177,25 @@
   }
   function renderChips(smooth) {
     var box = $('categoryChips');
-    var keepScroll = box.scrollLeft;
-    box.innerHTML = CATEGORIES.map(function (c) {
-      return '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
-    }).join('');
-    Array.prototype.forEach.call(box.querySelectorAll('[data-cat]'), function (b) {
-      b.addEventListener('click', function () {
-        state.category = b.getAttribute('data-cat');
-        renderChips(true); renderMenu();
+    var existing = box.querySelectorAll('[data-cat]');
+    if (existing.length === CATEGORIES.length) {
+      // Update in place: no DOM rebuild, no scroll/animation reset.
+      Array.prototype.forEach.call(existing, function (b) {
+        var on = state.category === b.getAttribute('data-cat');
+        if (b.classList.contains('active') !== on) b.classList.toggle('active', on);
       });
-    });
-    box.scrollLeft = keepScroll; // re-render never resets scroll to start
-    requestAnimationFrame(function () { centerChip(!!smooth); });
+    } else {
+      box.innerHTML = CATEGORIES.map(function (c) {
+        return '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(box.querySelectorAll('[data-cat]'), function (b) {
+        b.addEventListener('click', function () {
+          state.category = b.getAttribute('data-cat');
+          renderChips(true); renderMenu();
+        });
+      });
+    }
+    if (smooth) requestAnimationFrame(function () { centerChip(true); });
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
   function cleanDescription(d) {
@@ -212,7 +231,7 @@
     if (/^(Coke|Royal|Sprite) Mismo$/.test(n)) return { group: 'Soft Drinks', label: n };
     return null;
   }
-  function menuRowsHtml(items, startIdx, inPopup) {
+  function menuRowsHtml(items, startIdx, inPopup, noReveal) {
     var idx = startIdx || 0, lastGroup = null, html = '';
     items.forEach(function (p) {
       var g = groupInfo(p);
@@ -220,15 +239,15 @@
         html += '<div class="menu-group" aria-hidden="true">' + esc(g.group) + '</div>';
       }
       lastGroup = g ? g.group : null;
-      html += menuRow(p, idx++, inPopup, g ? g.label : null);
+      html += menuRow(p, idx++, inPopup, g ? g.label : null, noReveal);
     });
     return { html: html, nextIdx: idx };
   }
-  function menuRow(p, idx, inPopup, displayLabel) {
+  function menuRow(p, idx, inPopup, displayLabel, noReveal) {
     var out = p.stock <= 0;
-    return '<article class="menu-row' + (displayLabel ? ' menu-row--variant' : '') + (inPopup ? '' : ' reveal') + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
+    return '<article class="menu-row' + (displayLabel ? ' menu-row--variant' : '') + (inPopup ? '' : (noReveal ? ' reveal in' : ' reveal')) + (out ? ' sold-out' : '') + '" data-card="' + esc(p.id) +
       '" role="button" tabindex="0" aria-label="' + esc(p.name) + '"' +
-      (inPopup ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
+      (inPopup || noReveal ? '' : ' style="transition-delay:' + ((idx % 8) * 45) + 'ms"') + '>' +
       thumbHtml(p) +
       '<span class="menu-main"><span class="menu-name"><span class="menu-name-text">' + esc(displayLabel || p.name) + '</span>' +
       (isNewItem(p) ? '<span class="new-badge">NEW!</span>' : '') + '</span>' +
@@ -294,6 +313,7 @@
   function closeCategory() {
     $('catOverlay').hidden = true;
     if ($('detailOverlay').hidden) document.body.style.overflow = '';
+    flushPendingMenu();
   }
   // Masonry packing: measure each category box and give it a grid row
   // span (8px row unit, vertical gap folded in) so boxes auto-fit the
@@ -325,7 +345,25 @@
     });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutBoard);
   }
+  var lastMenuSig = null, menuRenderedOnce = false, pendingMenuRender = false;
+  function anyOverlayOpen() {
+    return ['detailOverlay','catOverlay','cartOverlay','checkoutOverlay','paymentOverlay'].some(function (id) {
+      var el = $(id); return el && !el.hidden;
+    });
+  }
+  function renderMenuSilent() {
+    if (anyOverlayOpen()) { pendingMenuRender = true; return; }
+    renderMenu();
+  }
+  function flushPendingMenu() {
+    if (pendingMenuRender && !anyOverlayOpen()) { pendingMenuRender = false; renderMenu(); }
+  }
   function renderMenu() {
+    var menuSig = dataSig([state.products, state.category, state.search]);
+    if (menuSig === lastMenuSig) return; // unchanged: DOM untouched
+    lastMenuSig = menuSig;
+    var noReveal = menuRenderedOnce; menuRenderedOnce = true;
+    var keepScrollY = window.scrollY || 0;
     var q = state.search.trim().toLowerCase();
     var list = state.products.filter(function (p) {
       if (p.category === 'More') return false;
@@ -333,7 +371,7 @@
       if (q && (p.name + ' ' + p.description + ' ' + p.category).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
-    $('menuEmpty').hidden = list.length > 0;
+    if ($('menuEmpty').hidden !== (list.length > 0)) $('menuEmpty').hidden = list.length > 0;
     var cats = CATEGORIES.slice(1).filter(function (c) {
       return list.some(function (p) { return p.category === c; });
     });
@@ -348,7 +386,7 @@
         '" aria-label="Open ' + esc(c) + ' full screen"><span>' + esc(c) +
         '<i class="cat-expand" aria-hidden="true">⤢</i></span></button></h2>' +
         (c === 'Silog Meals' ? '<p class="cat-note">(Served with Garlic Rice and Fried Egg)</p>' : '') +
-        '<div class="cat-rows">' + (function () { var r = menuRowsHtml(items, idx, false); idx = r.nextIdx; return r.html; })() + '</div></section>';
+        '<div class="cat-rows">' + (function () { var r = menuRowsHtml(items, idx, false, noReveal); idx = r.nextIdx; return r.html; })() + '</div></section>';
     }).join('');
     // Full menu gets the fixed two-column/poster placement; filtered or
     // searched views pack densely so no column is left vacant.
@@ -357,7 +395,8 @@
     Array.prototype.forEach.call($('menuGrid').querySelectorAll('[data-cat-open]'), function (b) {
       b.addEventListener('click', function () { openCategory(b.getAttribute('data-cat-open')); });
     });
-    observeReveals();
+    if (!noReveal) observeReveals();
+    if (noReveal && Math.abs((window.scrollY || 0) - keepScrollY) > 1) window.scrollTo(0, keepScrollY);
     layoutBoard();
     if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(layoutBoard);
     renderCartBadge();
@@ -384,7 +423,7 @@
     toast(p.name + (variant ? ' (' + variant + ')' : '') + ' added 🛒');
     return true;
   }
-  function renderCartBadge() { $('cartCount').textContent = cartCount(state.cart); }
+  function renderCartBadge() { var n = String(cartCount(state.cart)); if ($('cartCount').textContent !== n) $('cartCount').textContent = n; }
   function renderCart() {
     var byId = productsById();
     var keys = Object.keys(state.cart);
@@ -561,6 +600,7 @@
   }
   function closeCheckout() {
     $('checkoutOverlay').hidden = true;
+    flushPendingMenu();
     $('checkoutForm').hidden = false;
     $('orderSuccess').hidden = true;
     $('checkoutError').textContent = '';
@@ -605,7 +645,7 @@
     $('detailAdd').disabled = p.stock <= 0;
     $('detailAdd').firstChild.textContent = p.stock <= 0 ? 'Sold out · ' : 'Add to order · ';
   }
-  function closeDetail() { $('detailOverlay').hidden = true; if ($('catOverlay').hidden) document.body.style.overflow = ''; }
+  function closeDetail() { $('detailOverlay').hidden = true; if ($('catOverlay').hidden) document.body.style.overflow = ''; flushPendingMenu(); }
 
   /* ------------------------------------------------------ scroll animation */
   var revealObserver = null;
@@ -794,12 +834,7 @@
           sig = JSON.stringify(r.res);
           inner = trackCardInner(r.res);
         }
-        if (card.getAttribute('data-track-sig') === sig) {
-          /* Nothing changed: only the minute clock may tick, in place. */
-          var upd = card.querySelector('.track-updated');
-          if (upd && upd.textContent !== trackUpdatedText()) upd.textContent = trackUpdatedText();
-          return;
-        }
+        if (card.getAttribute('data-track-sig') === sig) return; // unchanged: touch nothing
         card.setAttribute('data-track-sig', sig);
         card.innerHTML = inner;
       });
@@ -844,11 +879,13 @@
   function renderStaffBadge() {
     var el = $('staffBadge'); if (!el) return;
     var show = !!(state.session && state.session.access_token && pendingIds.length);
-    el.hidden = !show;
-    if (!show) { el.classList.remove('pulse'); return; }
-    el.textContent = pendingIds.length > 99 ? '99+' : String(pendingIds.length);
+    if (el.hidden === show) el.hidden = !show;
+    if (!show) { if (el.classList.contains('pulse')) el.classList.remove('pulse'); return; }
+    var txt = pendingIds.length > 99 ? '99+' : String(pendingIds.length);
+    if (el.textContent !== txt) el.textContent = txt;
     var unseen = pendingIds.some(function (id) { return !seenPendingIds[id]; });
-    el.classList.toggle('pulse', unseen && currentView !== 'staff');
+    var pulse = unseen && currentView !== 'staff';
+    if (el.classList.contains('pulse') !== pulse) el.classList.toggle('pulse', pulse);
   }
   function setPendingIds(ids) {
     pendingIds = ids || [];
@@ -989,6 +1026,7 @@
     fetchStaffBadge();
     loadAdmin();
   }
+  var adminSigs = {};
   function loadAdmin() {
     var q = '?select=*&order=created_at.desc&limit=500';
     Promise.all([
@@ -1007,12 +1045,43 @@
       }
       setPendingIds(state.admin.orders.filter(function (o) { return o.status === 'Pending'; })
         .map(function (o) { return o.id; }));
-      state.products = state.admin.products.filter(function (p) { return p.active && p.category !== 'More'; });
-      state.live = true; $('previewNotice').hidden = true;
-      renderMenu(); renderStats(); renderOrders(); renderAdminProducts(); renderCustomers(); renderPayments();
+      var keepY = window.scrollY || 0;
+      var ae = document.activeElement;
+      var focusId = ae && ae.id, selStart = null, selEnd = null;
+      try { selStart = ae && ae.selectionStart; selEnd = ae && ae.selectionEnd; } catch (e) {}
+      var sections = {
+        stats: dataSig([new Date().toDateString(), state.admin.orders, state.admin.payments, state.admin.products]),
+        orders: dataSig([state.admin.orders, state.admin.items, state.admin.payments]),
+        products: dataSig(state.admin.products),
+        customers: dataSig([state.admin.customers, state.admin.orders.map(function (o) { return o.customer_id; })]),
+        payments: dataSig([state.admin.payments, state.admin.orders.map(function (o) { return [o.id, o.order_number, o.customer_name]; })])
+      };
+      var changed = {};
+      Object.keys(sections).forEach(function (k) {
+        changed[k] = adminSigs[k] !== sections[k]; adminSigs[k] = sections[k];
+      });
+      if (changed.products) {
+        applyProducts(state.admin.products.filter(function (p) { return p.active; }), true);
+      } else if (!state.live) { state.live = true; $('previewNotice').hidden = true; }
+      if (changed.stats) renderStats();
+      if (changed.orders) renderOrders();
+      if (changed.products) renderAdminProducts();
+      if (changed.customers) renderCustomers();
+      if (changed.payments) renderPayments();
+      var anyChanged = Object.keys(changed).some(function (k) { return changed[k]; });
+      if (anyChanged) {
+        if (Math.abs((window.scrollY || 0) - keepY) > 1) window.scrollTo(0, keepY);
+        if (focusId && document.activeElement !== ae) {
+          var again = $(focusId);
+          if (again) { again.focus(); try { again.setSelectionRange(selStart, selEnd); } catch (e) {} }
+        }
+      }
       var info = $('autoRefreshInfo');
-      if (info) info.textContent = 'Auto-refresh on · updated ' +
-        new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour12: false });
+      if (info) {
+        var txt = 'Updated ' + new Date().toLocaleTimeString('en-PH',
+          { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
+        if (info.textContent !== txt) info.textContent = txt;
+      }
     }).catch(function (e) {
       toast('Could not load admin data: ' + e.message);
       if (/jwt|token|401/i.test(e.message)) { stopOrderPolling(); saveSession(null); $('staffAdmin').hidden = true; $('staffLogin').hidden = false; }
@@ -1680,7 +1749,7 @@
   function downloadApk() {
     toast('Downloading Botsilog Native App v5.3… 📲', 4500);
     Promise.all(['botsilog-apk.js', 'botsilog-apk-2.js'].map(function (f) {
-        return fetch(f + '?v=49&t=' + Date.now(), { cache: 'no-store' })
+        return fetch(f + '?v=50&t=' + Date.now(), { cache: 'no-store' })
           .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); });
       }))
       .then(function (parts) {
@@ -1718,12 +1787,25 @@
   if ('serviceWorker' in navigator) {
     // Force-update: when a new service worker takes control, reload once
     // (guarded) so open tabs/apps cannot stay on an old cached layout.
+    var hadController = !!navigator.serviceWorker.controller;
     var swReloaded = false;
-    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '36'; } catch (e) {}
+    try { swReloaded = sessionStorage.getItem('botsilog-sw-reloaded') === '50'; } catch (e) {}
+    function swReloadSafe() {
+      if (anyOverlayOpen()) return false;
+      var ae = document.activeElement;
+      if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName || '') && ae.value) return false;
+      if (cartCount(state.cart) > 0 && currentView === 'shop') return false;
+      return true;
+    }
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (swReloaded) return;
-      try { sessionStorage.setItem('botsilog-sw-reloaded', '36'); } catch (e) {}
-      window.location.reload();
+      if (!hadController || swReloaded) return; // first install: no reload
+      swReloaded = true;
+      var tryReload = function () {
+        if (!swReloadSafe()) { setTimeout(tryReload, 5000); return; }
+        try { sessionStorage.setItem('botsilog-sw-reloaded', '50'); } catch (e) {}
+        window.location.reload();
+      };
+      tryReload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       if (reg && reg.update) reg.update();
