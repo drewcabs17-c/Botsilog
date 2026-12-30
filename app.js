@@ -180,8 +180,19 @@
   }
   function isNewItem(p) { return /(^|•\s*)NEW\b/.test(p.description || ''); }
   function cleanDescription(d) {
-    return String(d || '').replace(/\s*•\s*Flavors:[^•]*/g, '').replace(/^Flavors:[^•]*•?\s*/, '')
-      .replace(/\s*•\s*NEW!?\b/g, '').replace(/^NEW!?\b\s*•?\s*/, '').trim();
+    var s = String(d || '');
+    var hasFlavors = /Flavors:/.test(s);
+    s = s.replace(/\s*•\s*Flavors:[^•]*/g, '').replace(/^\s*Flavors:[^•]*•?\s*/, '');
+    // NEW! marker: note \b does not match after '!', so match the
+    // marker as a whole segment (start/end or between bullets).
+    s = s.replace(/\s*•\s*NEW!?(?=\s*(?:•|$))/g, '')
+         .replace(/^\s*NEW!?(?=\s*(?:•|$))\s*•?\s*/, '');
+    // Redundant "Choices: Mild / Spicy!!!" text when the flavor
+    // selector already shows the choices.
+    if (hasFlavors) {
+      s = s.replace(/\s*•\s*Choices:[^•]*/g, '').replace(/^\s*Choices:[^•]*•?\s*/, '');
+    }
+    return s.replace(/\s*•\s*$/, '').replace(/^\s*•\s*/, '').replace(/\s{2,}/g, ' ').trim();
   }
   function composeDescription(base, isNew, flavors) {
     var d = cleanDescription(base);
@@ -567,7 +578,10 @@
     if (dPhoto && p.image_url) { dPhoto.src = p.image_url; dPhoto.alt = p.name; dPhoto.hidden = false; if (dLogo) dLogo.hidden = true; }
     else if (dPhoto) { dPhoto.hidden = true; dPhoto.removeAttribute('src'); if (dLogo) dLogo.hidden = false; }
     $('detailName').textContent = p.name;
-    $('detailDescription').textContent = cleanDescription(p.description);
+    var dNew = $('detailNew'); if (dNew) dNew.hidden = !isNewItem(p);
+    var cleanDesc = cleanDescription(p.description);
+    $('detailDescription').textContent = cleanDesc;
+    $('detailDescription').hidden = !cleanDesc;
     $('detailPrice').textContent = formatPeso(p.price_cents);
     $('detailStock').textContent = p.stock > 0 ? 'Stock ' + p.stock : 'Sold out';
     $('detailStock').className = 'stock' + (p.stock <= 5 ? ' low' : '');
@@ -1105,7 +1119,7 @@
     });
   }
 
-  /* ------------------------------------------------ menu photos (v5.2)
+  /* ------------------------------------------------ menu photos (v5.3)
      Staff upload -> auto professional polish in the browser:
      center-crop square, brightness/contrast/saturation/sharpen,
      background removal (free @imgly ISNet model, dynamic-loaded ONLY
@@ -1144,6 +1158,23 @@
     if (sel && sel.value === 'original') return photoState.originalBlob;
     return photoState.polishedBlob || photoState.originalBlob;
   }
+  function syncPhotoChoiceUI() {
+    var sel = document.querySelector('input[name=pfPhotoChoice]:checked');
+    var value = sel ? sel.value : 'polished';
+    Array.prototype.forEach.call(document.querySelectorAll('.photo-choice'), function (card) {
+      var on = card.getAttribute('data-photo-choice') === value;
+      card.classList.toggle('selected', on);
+      card.setAttribute('aria-checked', on ? 'true' : 'false');
+      var check = card.querySelector('.photo-check');
+      if (check) check.hidden = !on;
+    });
+  }
+  function selectPhotoChoice(value) {
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=pfPhotoChoice]'), function (r) {
+      r.checked = r.value === value;
+    });
+    syncPhotoChoiceUI();
+  }
   function photoSetupHint(e) {
     var m = String((e && e.message) || e || '');
     if (/bucket|image_url|schema cache|column|not found|404/i.test(m)) {
@@ -1170,11 +1201,12 @@
       canvas.toBlob(function (b) { resolve(b); }, 'image/jpeg', quality || 0.86);
     });
   }
-  function sharpen(ctx, size) {
+  function sharpen(ctx, size, strength) {
     try {
       var img = ctx.getImageData(0, 0, size, size), src = img.data;
       var out = ctx.createImageData(size, size), dst = out.data;
-      var k = [0, -0.6, 0, -0.6, 3.4, -0.6, 0, -0.6, 0];
+      var s = strength == null ? 0.6 : strength;
+      var k = [0, -s, 0, -s, 1 + 4 * s, -s, 0, -s, 0];
       for (var y = 0; y < size; y++) for (var x = 0; x < size; x++) {
         var i = (y * size + x) * 4;
         if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
@@ -1199,12 +1231,76 @@
       var ctx = canvas.getContext('2d');
       var side = Math.min(img.width, img.height);
       var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
-      try { ctx.filter = 'brightness(1.06) contrast(1.08) saturate(1.18)'; } catch (e) {}
+      try { ctx.filter = 'brightness(1.07) contrast(1.11) saturate(1.24)'; } catch (e) {}
       ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
       try { ctx.filter = 'none'; } catch (e) {}
-      sharpen(ctx, size);
-      return canvasBlob(canvas, 0.86);
+      sharpen(ctx, size, 0.75);
+      return canvasBlob(canvas, 0.88);
     });
+  }
+  function cleanCutout(img) {
+    // Work at <=1000px, clean alpha fringe/halo + stray specks, enhance
+    // subject color, then crop to the subject bounding box so the
+    // product fills the frame (v5.3: was far/small with dirty edges).
+    var maxDim = 1000;
+    var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    var w = Math.max(1, Math.round(img.width * scale));
+    var h = Math.max(1, Math.round(img.height * scale));
+    var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    var data;
+    try { data = ctx.getImageData(0, 0, w, h); } catch (e) { return { canvas: canvas, x: 0, y: 0, w: w, h: h }; }
+    var px = data.data;
+    var alpha = new Uint8ClampedArray(w * h);
+    for (var i = 0; i < w * h; i++) {
+      var a = px[i * 4 + 3];
+      // Threshold + steepen: kills halo/fringe, feathers the edge.
+      a = a < 30 ? 0 : Math.min(255, Math.round((a - 30) * 1.45));
+      alpha[i] = a;
+    }
+    // Slight erosion: edge pixels next to transparency get pulled down.
+    var eroded = new Uint8ClampedArray(alpha);
+    for (var y = 1; y < h - 1; y++) for (var x = 1; x < w - 1; x++) {
+      var idx = y * w + x;
+      if (!alpha[idx]) continue;
+      var mn = Math.min(alpha[idx - 1], alpha[idx + 1], alpha[idx - w], alpha[idx + w]);
+      if (mn < 36) eroded[idx] = Math.round(alpha[idx] * 0.45);
+      else if (mn < 110) eroded[idx] = Math.round(alpha[idx] * 0.78);
+    }
+    // Bounding box by alpha mass (ignores stray specks: trim 0.08% mass).
+    var rowMass = new Float64Array(h), colMass = new Float64Array(w), total = 0;
+    for (var j = 0; j < w * h; j++) {
+      if (eroded[j] > 40) { rowMass[(j / w) | 0] += eroded[j]; colMass[j % w] += eroded[j]; total += eroded[j]; }
+    }
+    function trimBounds(mass, len) {
+      var lo = 0, hi = len - 1, acc = 0, cut = total * 0.0008;
+      while (lo < hi && acc + mass[lo] <= cut) { acc += mass[lo]; lo++; }
+      acc = 0;
+      while (hi > lo && acc + mass[hi] <= cut) { acc += mass[hi]; hi--; }
+      return [lo, hi];
+    }
+    var yb = trimBounds(rowMass, h), xb = trimBounds(colMass, w);
+    // Write cleaned alpha + stronger natural color enhance on subject.
+    for (var k = 0; k < w * h; k++) {
+      var o = k * 4, av = eroded[k];
+      px[o + 3] = av;
+      if (av > 0) {
+        var r = px[o], g = px[o + 1], b = px[o + 2];
+        var gray = 0.299 * r + 0.587 * g + 0.114 * b, sat = 1.24;
+        r = gray + (r - gray) * sat; g = gray + (g - gray) * sat; b = gray + (b - gray) * sat;
+        px[o] = Math.max(0, Math.min(255, (r - 128) * 1.11 + 128 + 7));
+        px[o + 1] = Math.max(0, Math.min(255, (g - 128) * 1.11 + 128 + 7));
+        px[o + 2] = Math.max(0, Math.min(255, (b - 128) * 1.11 + 128 + 7));
+      }
+    }
+    ctx.putImageData(data, 0, 0);
+    var padX = Math.max(2, Math.round((xb[1] - xb[0] + 1) * 0.015));
+    var padY = Math.max(2, Math.round((yb[1] - yb[0] + 1) * 0.015));
+    var bx = Math.max(0, xb[0] - padX), by = Math.max(0, yb[0] - padY);
+    return { canvas: canvas, x: bx, y: by,
+             w: Math.min(w - bx, xb[1] - xb[0] + 1 + padX * 2),
+             h: Math.min(h - by, yb[1] - yb[0] + 1 + padY * 2) };
   }
   function compositePolished(cutoutBlob) {
     return decodeImage(cutoutBlob).then(function (img) {
@@ -1217,19 +1313,23 @@
       var glow = ctx.createRadialGradient(size / 2, size * 0.42, 60, size / 2, size * 0.42, size * 0.62);
       glow.addColorStop(0, 'rgba(255,255,255,0.85)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = glow; ctx.fillRect(0, 0, size, size);
-      // soft ground shadow
+      var subject = cleanCutout(img);
+      // Zoom: subject's long side fills ~87% of the frame.
+      var maxSide = size * 0.87;
+      var scale = Math.min(maxSide / subject.w, maxSide / subject.h);
+      var dw = subject.w * scale, dh = subject.h * scale;
+      var dx = (size - dw) / 2, dy = (size - dh) / 2 - size * 0.01;
+      // Shadow close + small, hugging the subject's base.
       ctx.save();
-      ctx.fillStyle = 'rgba(124,45,18,0.28)';
+      ctx.fillStyle = 'rgba(124,45,18,0.24)';
       ctx.beginPath();
-      ctx.ellipse(size / 2, size * 0.86, size * 0.34, size * 0.055, 0, 0, Math.PI * 2);
-      ctx.filter = 'blur(18px)'; ctx.fill(); ctx.restore();
-      var maxSide = size * 0.88;
-      var scale = Math.min(maxSide / img.width, maxSide / img.height);
-      var w = img.width * scale, h = img.height * scale;
-      try { ctx.filter = 'brightness(1.05) contrast(1.07) saturate(1.16)'; } catch (e) {}
-      ctx.drawImage(img, (size - w) / 2, (size - h) / 2 - size * 0.02, w, h);
-      try { ctx.filter = 'none'; } catch (e) {}
-      return canvasBlob(canvas, 0.88);
+      ctx.ellipse(size / 2, dy + dh + size * 0.012,
+        Math.max(size * 0.10, dw * 0.40), Math.max(10, size * 0.028), 0, 0, Math.PI * 2);
+      try { ctx.filter = 'blur(13px)'; } catch (e) {}
+      ctx.fill(); ctx.restore();
+      ctx.drawImage(subject.canvas, subject.x, subject.y, subject.w, subject.h, dx, dy, dw, dh);
+      sharpen(ctx, size, 0.45);
+      return canvasBlob(canvas, 0.9);
     });
   }
   function removeBackgroundFree(file, onProgress) {
@@ -1277,8 +1377,7 @@
       });
     }).then(function () {
       $('pfPhotoChoices').hidden = false;
-      var polishedRadio = document.querySelector('input[name=pfPhotoChoice][value=polished]');
-      if (polishedRadio) polishedRadio.checked = true;
+      selectPhotoChoice('polished');
     }).catch(function (e) {
       status.textContent = '⚠️ ' + e.message;
     });
@@ -1555,6 +1654,15 @@
   $('paymentSearch').addEventListener('input', renderPayments);
   $('productForm').addEventListener('submit', saveProduct);
   if ($('pfPhoto')) $('pfPhoto').addEventListener('change', onPhotoSelected);
+  Array.prototype.forEach.call(document.querySelectorAll('.photo-choice'), function (card) {
+    card.addEventListener('click', function () {
+      selectPhotoChoice(card.getAttribute('data-photo-choice'));
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=pfPhotoChoice]'), function (r) {
+    r.addEventListener('change', syncPhotoChoiceUI);
+  });
+  syncPhotoChoiceUI();
   if ($('pfPhotoRemove')) $('pfPhotoRemove').addEventListener('click', function () {
     photoState.remove = true; photoState.originalBlob = null; photoState.polishedBlob = null;
     $('pfPhotoCurrent').hidden = true; $('pfPhotoChoices').hidden = true;
@@ -1570,9 +1678,9 @@
      Desktop: native install prompt. Hidden when already installed. */
   var installBtn = $('installBtn');
   function downloadApk() {
-    toast('Downloading Botsilog Native App v5.2… 📲', 4500);
+    toast('Downloading Botsilog Native App v5.3… 📲', 4500);
     Promise.all(['botsilog-apk.js', 'botsilog-apk-2.js'].map(function (f) {
-        return fetch(f + '?v=48&t=' + Date.now(), { cache: 'no-store' })
+        return fetch(f + '?v=49&t=' + Date.now(), { cache: 'no-store' })
           .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); });
       }))
       .then(function (parts) {
@@ -1585,9 +1693,9 @@
         var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
         var url = URL.createObjectURL(blob);
         var link = document.createElement('a');
-        link.href = url; link.download = 'Botsilog-v5.2.apk';
+        link.href = url; link.download = 'Botsilog-v5.3.apk';
         document.body.appendChild(link); link.click(); link.remove();
-        toast('Na-download ang Native App v5.2 — ablihi aron ma-install 📲', 5000);
+        toast('Na-download ang Native App v5.3 — ablihi aron ma-install 📲', 5000);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
       })
       .catch(function () { toast('Wala ma-download, sulayi balik 📲'); });

@@ -173,12 +173,14 @@ public class MainActivity extends Activity {
         }
     };
     MediaPlayer chimePlayer;
-    // v5.2 menu photos
+    // v5.3 menu photos
     static final int REQ_PHOTO=7701;
     Bitmap pendingPhotoOriginal=null, pendingPhotoPolished=null;
     boolean pendingPhotoRemove=false, pendingUsePolished=true;
     TextView photoStatusView; ImageView photoOrigPreview, photoPolPreview, photoCurrentPreview;
-    LinearLayout photoChoiceBox;
+    LinearLayout photoChoiceBox, photoPolCard, photoOrigCard;
+    RadioGroup photoChoiceGroup; RadioButton photoPolRadio, photoOrigRadio;
+    TextView photoPolCheck, photoOrigCheck;
     final java.util.Map<String,Bitmap> imageCache=new java.util.HashMap<>();
     static final String[] ADMIN_TABS={"Orders","Products","Customers","Stats"};
     static final String[] ADMIN_ICONS={"🧾","🍳","👥","📊"};
@@ -632,6 +634,20 @@ public class MainActivity extends Activity {
         return out;
     }
     boolean isNew(JSONObject p){ return Pattern.compile("(^|•\\s*)NEW\\b").matcher(p.optString("description","")).find(); }
+    // Display description without NEW!/Flavors markers (v5.3: "NEW!"
+    // leaked because \\b does not match after '!'). Flavor selector
+    // still comes from choicesFor().
+    String cleanDescription(String d){
+        String out=d==null?"":d;
+        boolean hasFlavors=out.contains("Flavors:");
+        out=out.replaceAll("\\s*•\\s*Flavors:[^•]*","").replaceAll("^\\s*Flavors:[^•]*•?\\s*","");
+        out=out.replaceAll("\\s*•\\s*NEW!?(?=\\s*(?:•|$))","")
+               .replaceAll("^\\s*NEW!?(?=\\s*(?:•|$))\\s*•?\\s*","");
+        if(hasFlavors) out=out.replaceAll("\\s*•\\s*Choices:[^•]*","")
+                              .replaceAll("^\\s*Choices:[^•]*•?\\s*","");
+        return out.replaceAll("\\s*•\\s*$","").replaceAll("^\\s*•\\s*","")
+                  .replaceAll("\\s{2,}"," ").trim();
+    }
 
     interface Cb{ void ok(String body); void err(String msg); }
     void api(String method,String path,JSONObject body,boolean auth,Cb cb){
@@ -1072,8 +1088,11 @@ public class MainActivity extends Activity {
             plp.gravity=Gravity.CENTER_HORIZONTAL; plp.setMargins(0,dp(8),0,dp(8));
             photo.setLayoutParams(plp); form.addView(photo);
         }
-        form.addView(tv(p.optString("name"),22,true,INK));
-        String desc=p.optString("description");
+        LinearLayout detailNameCol=col();
+        detailNameCol.setClipChildren(false); detailNameCol.setClipToPadding(false);
+        detailNameCol.addView(nameWithNew(tv(p.optString("name"),22,true,INK),isNew(p)));
+        form.addView(detailNameCol);
+        String desc=cleanDescription(p.optString("description"));
         if(!desc.isEmpty()) form.addView(tv(desc,14,false,GRAY));
         form.addView(tv(peso(p.optLong("price_cents"))+" · Stock "+p.optInt("stock"),15,true,ORANGE));
         List<String> choices=choicesFor(p);
@@ -2207,17 +2226,14 @@ public class MainActivity extends Activity {
         stock.setText(isNew?"20":String.valueOf(p.optInt("stock"))); form.addView(stock);
         EditText desc=input("Description (optional)",InputType.TYPE_CLASS_TEXT);
         if(!isNew){
-            String d=p.optString("description","");
-            d=d.replaceAll("\\s*•\\s*Flavors:[^•]*","").replaceAll("^Flavors:[^•]*•?\\s*","")
-                .replaceAll("\\s*•\\s*NEW!?\\b","").replaceAll("^NEW!?\\b\\s*•?\\s*","");
-            desc.setText(d.trim());
+            desc.setText(cleanDescription(p.optString("description","")));
         }
         form.addView(desc);
         EditText flavors=input("Flavors / choice (comma separated, optional)",InputType.TYPE_CLASS_TEXT);
         if(!isNew) flavors.setText(String.join(", ",choicesFor(p)));
         form.addView(flavors);
         form.addView(tv("Example: BangBang, Buffalo, Garlic Parmesan",12,false,GRAY));
-        // v5.2 menu photo: upload -> auto polish + ML Kit background removal
+        // v5.3 menu photo: upload -> auto polish + ML Kit background removal
         pendingPhotoOriginal=null; pendingPhotoPolished=null; pendingPhotoRemove=false; pendingUsePolished=true;
         form.addView(tv("📸 Menu photo — auto professional polish + remove background",15,true,INK),mw(10,4));
         photoCurrentPreview=new ImageView(this);
@@ -2240,31 +2256,66 @@ public class MainActivity extends Activity {
         photoStatusView=tv(isNew?"Photo ma-save pag Add product.":"Photo ma-save pag Save product.",13,false,GRAY);
         form.addView(photoStatusView,mw(2,4));
         photoChoiceBox=col(); photoChoiceBox.setVisibility(View.GONE);
-        LinearLayout previewRow=row();
-        LinearLayout polCol=col();
+        LinearLayout previewRow=row(); previewRow.setGravity(Gravity.TOP);
+        // v5.3: each preview is a big clickable card; tapping the image
+        // (or anywhere on the card) selects it. Radios get real IDs and
+        // live in one RadioGroup so only ONE can ever be checked
+        // (programmatic RadioButtons default to id -1, which made both
+        // look selected).
+        photoPolCard=col(); photoOrigCard=col();
+        for(LinearLayout card:new LinearLayout[]{photoPolCard,photoOrigCard}){
+            card.setPadding(dp(8),dp(8),dp(8),dp(8));
+            card.setElevation(dp(3));
+            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            card.setLayoutParams(clp);
+        }
+        LinearLayout.LayoutParams origCardLp=(LinearLayout.LayoutParams)photoOrigCard.getLayoutParams();
+        origCardLp.setMargins(dp(12),0,0,0);
+        photoPolCheck=tv("✓ Selected",12,true,Color.WHITE);
+        photoPolCheck.setBackground(bg(GREEN,999,GREEN,0));
+        photoPolCheck.setPadding(dp(10),dp(3),dp(10),dp(3));
+        photoOrigCheck=tv("✓ Selected",12,true,Color.WHITE);
+        photoOrigCheck.setBackground(bg(GREEN,999,GREEN,0));
+        photoOrigCheck.setPadding(dp(10),dp(3),dp(10),dp(3));
         photoPolPreview=new ImageView(this); photoPolPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        photoPolPreview.setLayoutParams(new LinearLayout.LayoutParams(dp(130),dp(130)));
+        photoPolPreview.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,dp(140)));
         photoPolPreview.setBackground(bg(Color.parseColor("#FFF7E8"),16,Color.parseColor("#FED7AA"),1));
         photoPolPreview.setClipToOutline(true);
-        polCol.addView(photoPolPreview); polCol.addView(tv("✨ Polished",14,true,GREEN));
-        LinearLayout origCol=col();
+        photoPolPreview.setContentDescription("Polished photo — tap to use polished");
         photoOrigPreview=new ImageView(this); photoOrigPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        photoOrigPreview.setLayoutParams(new LinearLayout.LayoutParams(dp(130),dp(130)));
+        photoOrigPreview.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,dp(140)));
         photoOrigPreview.setBackground(bg(Color.parseColor("#FFF7E8"),16,Color.parseColor("#FED7AA"),1));
         photoOrigPreview.setClipToOutline(true);
-        origCol.addView(photoOrigPreview); origCol.addView(tv("Original enhanced",14,true,INK));
-        previewRow.addView(polCol);
-        LinearLayout.LayoutParams ocLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-        ocLp.setMargins(dp(14),0,0,0); origCol.setLayoutParams(ocLp);
-        previewRow.addView(origCol);
+        photoOrigPreview.setContentDescription("Original photo — tap to use original");
+        photoPolCard.addView(photoPolCheck,mw(0,6));
+        photoPolCard.addView(photoPolPreview);
+        photoPolCard.addView(tv("✨ Polished",14,true,GREEN),mw(6,0));
+        photoOrigCard.addView(photoOrigCheck,mw(0,6));
+        photoOrigCard.addView(photoOrigPreview);
+        photoOrigCard.addView(tv("Original enhanced",14,true,INK),mw(6,0));
+        previewRow.addView(photoPolCard); previewRow.addView(photoOrigCard);
         photoChoiceBox.addView(previewRow);
-        RadioGroup photoChoice=new RadioGroup(this); photoChoice.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton usePolished=new RadioButton(this); usePolished.setText("Use Polished ✨"); usePolished.setChecked(true);
-        RadioButton useOriginal=new RadioButton(this); useOriginal.setText("Use Original");
-        photoChoice.addView(usePolished); photoChoice.addView(useOriginal);
-        photoChoice.setOnCheckedChangeListener((g,checkedId)->pendingUsePolished=(checkedId==usePolished.getId()));
-        photoChoiceBox.addView(photoChoice);
+        photoChoiceGroup=new RadioGroup(this); photoChoiceGroup.setOrientation(RadioGroup.HORIZONTAL);
+        photoPolRadio=new RadioButton(this); photoPolRadio.setId(View.generateViewId());
+        photoPolRadio.setText("Use Polished ✨"); photoPolRadio.setTextSize(15);
+        photoOrigRadio=new RadioButton(this); photoOrigRadio.setId(View.generateViewId());
+        photoOrigRadio.setText("Use Original"); photoOrigRadio.setTextSize(15);
+        photoChoiceGroup.addView(photoPolRadio); photoChoiceGroup.addView(photoOrigRadio);
+        photoChoiceGroup.setOnCheckedChangeListener((g,checkedId)->{
+            if(checkedId==photoPolRadio.getId()) selectPhotoChoice(true,false);
+            else if(checkedId==photoOrigRadio.getId()) selectPhotoChoice(false,false);
+        });
+        photoChoiceBox.addView(photoChoiceGroup,mw(6,0));
+        View.OnClickListener pickPolished=v->selectPhotoChoice(true,true);
+        View.OnClickListener pickOriginal=v->selectPhotoChoice(false,true);
+        photoPolCard.setOnClickListener(pickPolished);
+        photoPolPreview.setOnClickListener(pickPolished);
+        photoOrigCard.setOnClickListener(pickOriginal);
+        photoOrigPreview.setOnClickListener(pickOriginal);
         form.addView(photoChoiceBox,mw(4,6));
+        selectPhotoChoice(true,true);
         if(!isNew&&!p.optString("image_url","").isEmpty()){
             Button removePhoto=btn("Remove photo",Color.WHITE,RED);
             removePhoto.setOnClickListener(v->{
@@ -2334,7 +2385,7 @@ public class MainActivity extends Activity {
                 })).setNegativeButton("Cancel",null).show());
     }
 
-    /* ------------------------------------------------ menu photos (v5.2)
+    /* ------------------------------------------------ menu photos (v5.3)
        Staff upload -> auto professional polish on-device: center-crop
        square, brightness/contrast/saturation, ML Kit subject
        segmentation (free, unbundled model via Google Play services,
@@ -2376,6 +2427,24 @@ public class MainActivity extends Activity {
                 if(bmp!=null){ imageCache.put(url,bmp); ui.post(()->iv.setImageBitmap(bmp)); }
             }catch(Exception ignored){ /* placeholder background stays */ }
         });
+    }
+    // Exclusive photo choice: radio + card ring + check always agree.
+    void selectPhotoChoice(boolean polished,boolean syncRadio){
+        pendingUsePolished=polished;
+        if(syncRadio&&photoChoiceGroup!=null&&photoPolRadio!=null&&photoOrigRadio!=null){
+            int want=polished?photoPolRadio.getId():photoOrigRadio.getId();
+            if(photoChoiceGroup.getCheckedRadioButtonId()!=want) photoChoiceGroup.check(want);
+        }
+        if(photoPolCard!=null) photoPolCard.setBackground(ripple(
+            bg(polished?Color.parseColor("#F0FDF4"):Color.WHITE,18,
+               polished?GREEN:Color.parseColor("#FED7AA"),polished?3:1),
+            Color.argb(45,22,163,74)));
+        if(photoOrigCard!=null) photoOrigCard.setBackground(ripple(
+            bg(!polished?Color.parseColor("#F0FDF4"):Color.WHITE,18,
+               !polished?GREEN:Color.parseColor("#FED7AA"),!polished?3:1),
+            Color.argb(45,22,163,74)));
+        if(photoPolCheck!=null) photoPolCheck.setVisibility(polished?View.VISIBLE:View.INVISIBLE);
+        if(photoOrigCheck!=null) photoOrigCheck.setVisibility(!polished?View.VISIBLE:View.INVISIBLE);
     }
     void setPhotoStatus(String msg){ if(photoStatusView!=null) ui.post(()->photoStatusView.setText(msg)); }
     void processPickedPhoto(final Uri uri){
@@ -2435,8 +2504,8 @@ public class MainActivity extends Activity {
         Canvas canvas=new Canvas(out);
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         ColorMatrix cm=new ColorMatrix();
-        cm.setSaturation(1.18f);
-        float contrast=1.08f, brightness=14f;
+        cm.setSaturation(1.24f);
+        float contrast=1.11f, brightness=10f;
         ColorMatrix cb=new ColorMatrix(new float[]{
             contrast,0,0,0,brightness, 0,contrast,0,0,brightness,
             0,0,contrast,0,brightness, 0,0,0,1,0});
@@ -2476,8 +2545,51 @@ public class MainActivity extends Activity {
         });
         setPhotoStatus("⚠️ Background removal wala ni-work ani nga photo/device (model basin nag-download pa) — enhanced original ang gamiton. Pwede ra gihapon Save, or sulayi balik / sa website.");
     }
-    Bitmap compositePolished(Bitmap fg){
+    Bitmap compositePolished(Bitmap fgRaw){
+        // v5.3: clean alpha fringe/halo + specks, crop to subject bbox,
+        // zoom so subject fills ~87% of frame, shadow hugging its base.
         int size=900;
+        Bitmap fg=fgRaw;
+        int maxDim=1000;
+        if(Math.max(fg.getWidth(),fg.getHeight())>maxDim){
+            float sc=(float)maxDim/Math.max(fg.getWidth(),fg.getHeight());
+            fg=Bitmap.createScaledBitmap(fg,Math.max(1,Math.round(fg.getWidth()*sc)),
+                Math.max(1,Math.round(fg.getHeight()*sc)),true);
+        }
+        int w=fg.getWidth(),h=fg.getHeight();
+        int[] px=new int[w*h];
+        fg.getPixels(px,0,w,0,0,w,h);
+        int[] alpha=new int[w*h];
+        for(int i=0;i<w*h;i++){
+            int a=Color.alpha(px[i]);
+            alpha[i]=a<30?0:Math.min(255,Math.round((a-30)*1.45f));
+        }
+        int[] eroded=alpha.clone();
+        for(int y=1;y<h-1;y++) for(int x=1;x<w-1;x++){
+            int idx=y*w+x; if(alpha[idx]==0) continue;
+            int mn=Math.min(Math.min(alpha[idx-1],alpha[idx+1]),
+                            Math.min(alpha[idx-w],alpha[idx+w]));
+            if(mn<36) eroded[idx]=Math.round(alpha[idx]*0.45f);
+            else if(mn<110) eroded[idx]=Math.round(alpha[idx]*0.78f);
+        }
+        long[] rowMass=new long[h],colMass=new long[w]; long total=0;
+        for(int i=0;i<w*h;i++) if(eroded[i]>40){
+            rowMass[i/w]+=eroded[i]; colMass[i%w]+=eroded[i]; total+=eroded[i];
+        }
+        int y0=0,y1=h-1,x0=0,x1=w-1; long acc=0,cut=(long)(total*0.0008);
+        while(y0<y1&&acc+rowMass[y0]<=cut){ acc+=rowMass[y0]; y0++; }
+        acc=0; while(y1>y0&&acc+rowMass[y1]<=cut){ acc+=rowMass[y1]; y1--; }
+        acc=0; while(x0<x1&&acc+colMass[x0]<=cut){ acc+=colMass[x0]; x0++; }
+        acc=0; while(x1>x0&&acc+colMass[x1]<=cut){ acc+=colMass[x1]; x1--; }
+        for(int i=0;i<w*h;i++)
+            px[i]=Color.argb(eroded[i],Color.red(px[i]),Color.green(px[i]),Color.blue(px[i]));
+        Bitmap cleaned=Bitmap.createBitmap(px,w,h,Bitmap.Config.ARGB_8888);
+        int padX=Math.max(2,Math.round((x1-x0+1)*0.015f));
+        int padY=Math.max(2,Math.round((y1-y0+1)*0.015f));
+        int bx=Math.max(0,x0-padX),by=Math.max(0,y0-padY);
+        int bw=Math.min(w-bx,x1-x0+1+padX*2),bh=Math.min(h-by,y1-y0+1+padY*2);
+        Bitmap subject=Bitmap.createBitmap(cleaned,bx,by,bw,bh);
+
         Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(out);
         Paint bgPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2489,22 +2601,24 @@ public class MainActivity extends Activity {
         glow.setShader(new RadialGradient(size/2f,size*0.42f,size*0.62f,
             Color.argb(215,255,255,255),Color.argb(0,255,255,255),Shader.TileMode.CLAMP));
         canvas.drawRect(0,0,size,size,glow);
+        float maxSide=size*0.87f;
+        float scale=Math.min(maxSide/bw,maxSide/bh);
+        float dw=bw*scale,dh=bh*scale;
+        float left=(size-dw)/2f, top=(size-dh)/2f-size*0.01f;
         Paint shadow=new Paint(Paint.ANTI_ALIAS_FLAG);
-        shadow.setColor(Color.argb(70,124,45,18));
-        shadow.setMaskFilter(new android.graphics.BlurMaskFilter(28,android.graphics.BlurMaskFilter.Blur.NORMAL));
-        canvas.drawOval(new RectF(size*0.16f,size*0.805f,size*0.84f,size*0.915f),shadow);
-        float maxSide=size*0.88f;
-        float scale=Math.min(maxSide/fg.getWidth(),maxSide/fg.getHeight());
-        float w=fg.getWidth()*scale,h=fg.getHeight()*scale;
+        shadow.setColor(Color.argb(61,124,45,18));
+        shadow.setMaskFilter(new android.graphics.BlurMaskFilter(20,android.graphics.BlurMaskFilter.Blur.NORMAL));
+        float shW=Math.max(size*0.20f,dw*0.80f), shH=Math.max(22f,size*0.056f);
+        float shCy=top+dh+size*0.012f;
+        canvas.drawOval(new RectF(size/2f-shW/2f,shCy-shH/2f,size/2f+shW/2f,shCy+shH/2f),shadow);
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        ColorMatrix cm=new ColorMatrix(); cm.setSaturation(1.16f);
-        float contrast=1.07f,brightness=12f;
+        ColorMatrix cm=new ColorMatrix(); cm.setSaturation(1.24f);
+        float contrast=1.11f,brightness=10f;
         cm.postConcat(new ColorMatrix(new float[]{
             contrast,0,0,0,brightness, 0,contrast,0,0,brightness,
             0,0,contrast,0,brightness, 0,0,0,1,0}));
         paint.setColorFilter(new ColorMatrixColorFilter(cm));
-        float left=(size-w)/2f, top=(size-h)/2f-size*0.02f;
-        canvas.drawBitmap(fg,null,new RectF(left,top,left+w,top+h),paint);
+        canvas.drawBitmap(subject,null,new RectF(left,top,left+dw,top+dh),paint);
         return out;
     }
     void finishProductSave(final String productId,final String okMsg,final AlertDialog dialog){

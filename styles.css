@@ -1298,3 +1298,19 @@ html.app-mobile .menu-board .cat-box{grid-area:auto!important;grid-column:1/-1!i
   .menu-thumb{width:40px;height:40px;border-radius:12px;font-size:20px}
   .photo-choices{grid-template-columns:1fr 1fr;gap:8px}
 }
+
+/* v5.3 photo choice cards: both images clickable, one selected only,
+   clear ring + check on the chosen card (app + website parity). */
+.photo-choice{position:relative;border:3px solid #FED7AA;border-radius:18px;padding:10px;
+  background:rgba(255,255,255,.65);transition:border-color .15s,box-shadow .15s,transform .15s}
+.photo-choice:hover{border-color:#FB923C;transform:translateY(-1px)}
+.photo-choice:active{transform:scale(.985)}
+.photo-choice.selected{border-color:#16A34A;box-shadow:0 0 0 3px rgba(34,197,94,.35),0 10px 24px rgba(124,45,18,.16);
+  background:#F0FDF4}
+.photo-choice img{border:none!important;cursor:pointer}
+.photo-check{position:absolute;top:8px;left:8px;z-index:2;background:#16A34A;color:#fff;
+  font-size:.78rem;font-weight:900;padding:4px 10px;border-radius:999px;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.photo-choice-name{display:block}
+.photo-radio{display:inline-flex;align-items:center;gap:7px;font-size:1rem}
+.detail-name-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.detail-new{position:static!important;margin:0!important;font-size:.72rem!important}
