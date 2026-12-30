@@ -1314,3 +1314,7 @@ html.app-mobile .menu-board .cat-box{grid-area:auto!important;grid-column:1/-1!i
 .photo-radio{display:inline-flex;align-items:center;gap:7px;font-size:1rem}
 .detail-name-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .detail-new{position:static!important;margin:0!important;font-size:.72rem!important}
+
+/* Location address link: no underline, subtle hover only. */
+.location-link{color:inherit;text-decoration:none;transition:opacity .15s ease}
+.location-link:hover,.location-link:focus-visible{opacity:.75;text-decoration:none}

@@ -1749,7 +1749,7 @@
   function downloadApk() {
     toast('Downloading Botsilog Native App v5.3… 📲', 4500);
     Promise.all(['botsilog-apk.js', 'botsilog-apk-2.js'].map(function (f) {
-        return fetch(f + '?v=50&t=' + Date.now(), { cache: 'no-store' })
+        return fetch(f + '?v=51&t=' + Date.now(), { cache: 'no-store' })
           .then(function (r) { if (!r.ok) throw new Error('apk fetch'); return r.text(); });
       }))
       .then(function (parts) {
